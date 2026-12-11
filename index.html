@@ -1651,7 +1651,7 @@ let EV=LS.get(K.ev,[]);           // all known events
 let PEND=LS.get(K.pend,[]);       // ids not yet on server
 let CURSOR=LS.get(K.cur,0);
 let S=null;                        // derived state
-const U={tab:"pos",cat:"ALL",q:"",ch:"BOOTH",loc:null,cart:[],bill:null,stockLoc:"ALL",stockQ:"",showZero:false,rep:"today",repBooth:"",boothSel:null,setTab:"prices",draft:null,matTab:"stock"};
+const U={tab:"pos",cat:"ALL",q:"",ch:"BOOTH",loc:(()=>{try{return JSON.parse(localStorage.getItem("lp_loc"))||null}catch(e){return null}})(),cart:[],bill:null,stockLoc:"ALL",stockQ:"",showZero:false,rep:"today",repBooth:"",boothSel:null,setTab:"prices",draft:null,matTab:"stock"};
 
 function save(){LS.set(K.ev,EV);LS.set(K.pend,PEND);LS.set(K.cur,CURSOR)}
 /* ---- users & permissions (server decides; the app only hides what staff can't do) ---- */
@@ -1832,6 +1832,13 @@ function demoBanner(){
 }
 
 /* ================= POS ================= */
+/* หลายบูธเปิดพร้อมกัน: เครื่องที่ยังไม่เคยเลือก ต้องเลือกก่อนขาย (จำไว้ในเครื่อง) */
+function locChosen(){const ab=activeBooths();return !!(U.loc&&(U.loc==="HOME"||ab.some(b=>"B:"+b.id===U.loc)))}
+function dlgPickBooth(){
+  const ab=activeBooths();
+  openDlg({title:"เครื่องนี้ขายอยู่บูธไหน?",body:'<p class="small muted">ตอนนี้เปิดบูธอยู่ '+ab.length+' ที่ เลือกครั้งเดียว เครื่องจะจำไว้ (เปลี่ยนได้ที่ช่อง “ตัดของจาก”)</p><div class="list">'+ab.map(b=>'<button class="btn block" style="margin:6px 0;justify-content:flex-start" data-a="pick-booth" data-v="B:'+b.id+'"><b>'+esc(b.name)+'</b>&nbsp;<span class="small muted">'+esc(b.start||"")+(b.end?" – "+esc(b.end):"")+'</span></button>').join("")+'</div>',
+    foot:'<button class="btn block" data-a="pick-booth" data-v="HOME">ไม่ได้อยู่บูธ (ตัดจากบ้าน)</button>'});
+}
 function posLoc(){
   if(U.ch!=="BOOTH")return "HOME";
   const ab=activeBooths();
@@ -1846,11 +1853,13 @@ function cartTotals(){
   return {gross:gross,lineDisc:gross-net0,billDisc:bd,net:Math.round((net0-bd)*100)/100,items:items};
 }
 function vPos(){
-  const loc=posLoc();U.loc=loc;
+  const loc=posLoc();
   const ab=activeBooths();
   const locOpts=(U.ch==="BOOTH"?ab.map(b=>"B:"+b.id):[]).concat(["HOME"]);
   let h='<div class="pos"><div class="posbar"><div class="chips" role="group" aria-label="ช่องทางขาย">'+CHANNELS.map(c=>'<button class="chip" data-a="pos-ch" data-v="'+c.id+'" aria-pressed="'+(U.ch===c.id)+'">'+c.n+'</button>').join("")+'</div></div>';
+  if(U.ch==="BOOTH"&&activeBooths().length>1&&!locChosen()&&!DLG)setTimeout(()=>{if(!DLG&&U.tab==="pos"&&!locChosen())dlgPickBooth()},0);
   h+='<div class="row"><label class="field grow" for="posLoc">ตัดของจาก<select id="posLoc" data-i="pos-loc">'+locOpts.map(l=>'<option value="'+l+'" '+(l===loc?"selected":"")+'>'+esc(locName(l))+'</option>').join("")+'</select></label>';
+  if(U.ch==="BOOTH"&&activeBooths().length>1)h+='<div class="banner" style="background:var(--warn-soft);width:100%">ตอนนี้เปิดบูธอยู่ '+activeBooths().length+' ที่ · เครื่องนี้ตัดของจาก <b>'+esc(locName(posLoc()))+'</b> · ถ้าไม่ใช่บูธที่ยืนขายอยู่ เปลี่ยนที่ช่อง “ตัดของจาก”</div>';
   h+='<label class="field grow" for="posQ">ค้นหา<input id="posQ" class="inp" type="search" placeholder="เช่น darling, 100" value="'+esc(U.q)+'" data-i="pos-q" autocomplete="off"></label></div>';
   if(U.ch==="BOOTH"&&!ab.length)h+='<div class="banner">ยังไม่มีบูธที่เปิดอยู่ ตอนนี้จะตัดของจากบ้าน'+(isAdmin()?' <button class="btn sm" data-a="tab" data-v="booth">เปิดบูธ</button>':' (ให้แอดมินเปิดบูธก่อน)')+'</div>';
   h+='<div class="posgrid"><div class="pos">';
@@ -2652,7 +2661,7 @@ const A={
   "wipe":()=>openDlg({title:"ล้างข้อมูลทั้งหมด?",body:"<p>ข้อมูลทุกอย่างในเครื่องนี้จะหายและกู้คืนไม่ได้</p>",foot:'<button class="btn danger block" data-a="wipe-ok">ล้างทั้งหมด</button>'}),
   "wipe-ok":()=>{EV=[];PEND=[];CURSOR=0;LS.set(K.seeded,true);save();rebuild();U.cart=[];closeDlg();render()},
   // POS
-  "pos-ch":el=>{U.ch=el.dataset.v;U.loc=null;U.cart.forEach(l=>{if(l.kind==="sku"){const p=priceOf(typeById(splitSku(l.sku)[0]),U.ch);if(p){if(l.price===l.base)l.price=p;l.base=p}}});render()},
+  "pos-ch":el=>{U.ch=el.dataset.v;U.loc=(()=>{try{return JSON.parse(localStorage.getItem("lp_loc"))||null}catch(e){return null}})();U.cart.forEach(l=>{if(l.kind==="sku"){const p=priceOf(typeById(splitSku(l.sku)[0]),U.ch);if(p){if(l.price===l.base)l.price=p;l.base=p}}});render()},
   "pos-cat":el=>{U.cat=el.dataset.v;render()},
   "pos-type":el=>{const t=typeById(el.dataset.v),ss=scentsFor(t);if(ss.length===1)addSkuToCart(skuOf(t.id,ss[0].id));else scentDlg(el.dataset.v)},
   "pos-add":el=>{addSkuToCart(el.dataset.v);if(DLG&&el.dataset.stay)drawDlg()},
@@ -2734,6 +2743,7 @@ const A={
     if(back)emit("TRANSFER",{from:r.to,to:"B:"+bid,lines:r.lines,boothId:bid,reason:"เปิดบูธอีกครั้ง"});
     closeDlg();render();toast(back?"เปิดบูธแล้ว ย้ายของกลับ "+r.n+" ชิ้น":"เปิดบูธแล้ว")},
   "st-low":()=>dlgLow(),
+  "pick-booth":el=>{U.loc=el.dataset.v;try{localStorage.setItem("lp_loc",JSON.stringify(U.loc))}catch(e){}closeDlg();render();toast("เครื่องนี้ตัดของจาก "+locName(U.loc))},
   "bt-close-ok":el=>{emit("BOOTH_STATUS",{id:el.dataset.v,status:"CLOSED"});closeDlg();render()},
   // reports
   "rep":el=>{U.rep=el.dataset.v;render()},
@@ -2791,7 +2801,7 @@ function showBackup(s){openDlg({title:"ข้อมูลสำรอง",body:'
 
 const I={
   "pos-q":el=>{U.q=el.value;const pos=el.selectionStart;render();const n=$("#posQ");if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},
-  "pos-loc":el=>{U.loc=el.value;render()},
+  "pos-loc":el=>{U.loc=el.value;try{localStorage.setItem("lp_loc",JSON.stringify(el.value))}catch(e){}render()},
   "cl-qty":el=>{const i=+el.dataset.v;const v=parseInt(el.value,10);if(v>0)U.cart[i].qty=v},
   "bd-val":el=>{DLG.b.value=el.value},
   "pay-given":el=>{DLG.pay.given=el.value;const x=$("#payChange");if(x)x.innerHTML=changeHtml()},
