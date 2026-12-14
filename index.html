@@ -246,6 +246,23 @@ h2{font-size:20px} h3{font-size:16px}
 @keyframes lpBump{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
 .tbadge.bump{animation:lpBump .3s}
 @media (prefers-reduced-motion:reduce){.tabs .ic,.tabs .lb,.toast,.btn,.tile,.qbtn{transition:none;animation:none}}
+
+/* ===== v17 ชุดสีเลือกเองได้ (ต่อเครื่อง) ===== */
+:root[data-pal="lp"]{--bg:#f6f3ec;--surface:#fffdf8;--ink:#262833;--muted:#727384;--line:#e4e0d6;--accent:#5672b6;--accent-soft:#e7ecf7;--accent-ink:#fff;--gold:#b08a4e;--gold-soft:#f3ecdf}
+:root[data-pal="xmas"]{--bg:#f6efe6;--surface:#fffcf7;--ink:#2a2220;--muted:#7a6b64;--line:#e9dccd;--accent:#9c2026;--accent-soft:#f6e1df;--accent-ink:#fff;--gold:#3f6b4a;--gold-soft:#e4ede3}
+:root[data-pal="mono"]{--bg:#f4f4f2;--surface:#ffffff;--ink:#161616;--muted:#6d6d6d;--line:#e2e2df;--accent:#1d1d1d;--accent-soft:#ececea;--accent-ink:#fff;--gold:#8a7a5c;--gold-soft:#f1eee7}
+:root[data-pal="rose"]{--bg:#f7efed;--surface:#fffbfa;--ink:#2f2426;--muted:#7f6c6f;--line:#ecdcd9;--accent:#a8646f;--accent-soft:#f5e3e5;--accent-ink:#fff;--gold:#b08a5e;--gold-soft:#f4eadf}
+:root[data-mode="dark"]{--bg:#17171a;--surface:#212126;--ink:#eeeae4;--muted:#a19c95;--line:#35343a;--accent-ink:#141416;--good:#6cc08f;--warn:#e3a35c;--bad:#ef7d74;--warn-soft:#34291c;--bad-soft:#3a2220;--gold-soft:#332c22;color-scheme:dark}
+:root[data-mode="dark"]{--accent:#9dbaa2;--accent-soft:#29322a}
+:root[data-mode="dark"][data-pal="lp"]{--accent:#9fb3e6;--accent-soft:#262d40}
+:root[data-mode="dark"][data-pal="xmas"]{--accent:#e0757a;--accent-soft:#3a2224;--gold:#8fc19c}
+:root[data-mode="dark"][data-pal="mono"]{--accent:#f0f0f0;--accent-soft:#2e2e30;--accent-ink:#111}
+:root[data-mode="dark"][data-pal="rose"]{--accent:#e3a3ad;--accent-soft:#3a2a2d}
+:root[data-pal="lp"] .lpmark{background:#fffdf8;color:#5672b6;box-shadow:inset 0 0 0 1.5px #d9dff0;font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:16px;letter-spacing:-.02em}
+.palgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.palbtn{border:2px solid var(--line);background:var(--surface);border-radius:16px;padding:10px;text-align:left;display:flex;flex-direction:column;gap:8px}
+.palbtn[aria-pressed="true"]{border-color:var(--ink)}
+.palbtn .sws{display:flex;gap:4px}.palbtn .sws i{width:26px;height:26px;border-radius:50%;border:1px solid rgba(0,0,0,.1)}
 </style>
 </head>
 <body>
@@ -1909,6 +1926,22 @@ function render(){
   if(DLG)drawDlg();
 }
 /* แถบบนบอกบูธที่เครื่องนี้ตัดของ + ยอดวันนี้ของบูธนั้น */
+
+/* ===== ชุดสี (เก็บในเครื่องนี้ ไม่ลงระบบ) ===== */
+const PALS=[["lp","Living Proof (ตาม IG ร้าน)",["#f6f3ec","#5672b6","#b08a4e"]],["sage","ครีม + เขียวหม่น",["#f4eee3","#4f6b57","#a5824a"]],["xmas","คริสต์มาส แดง + เขียว",["#f6efe6","#9c2026","#3f6b4a"]],["rose","ชมพูหม่น",["#f7efed","#a8646f","#b08a5e"]],["mono","ขาวมินิมอล",["#ffffff","#1d1d1d","#8a7a5c"]]];
+function themeGet(){let t={};try{t=JSON.parse(localStorage.getItem("lp_theme")||"{}")}catch(e){}return {pal:t.pal||"lp",mode:t.mode||"auto"}}
+function themeApply(){const t=themeGet(),r=document.documentElement;
+  r.dataset.pal=t.pal==="sage"?"":t.pal;if(!r.dataset.pal)delete r.dataset.pal;
+  const dark=t.mode==="dark"||(t.mode==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
+  r.dataset.mode=dark?"dark":"light";r.dataset.theme=dark?"dark":"light";
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",getComputedStyle(r).getPropertyValue("--surface").trim()||"#fff");}
+function themeSet(k,v){const t=themeGet();t[k]=v;try{localStorage.setItem("lp_theme",JSON.stringify(t))}catch(e){}themeApply();render();if(DLG)drawDlg()}
+function themeHtml(){const t=themeGet();
+  return '<h3>ชุดสี</h3><div class="palgrid">'+PALS.map(p=>'<button class="palbtn" data-a="pal-set" data-v="'+p[0]+'" aria-pressed="'+(t.pal===p[0])+'"><span class="sws">'+p[2].map(c=>'<i style="background:'+c+'"></i>').join("")+'</span><b style="font-size:14px">'+esc(p[1])+'</b></button>').join("")+'</div>'+
+    '<h3 style="margin-top:14px">สว่าง / มืด</h3><div class="chips">'+[["auto","ตามเครื่อง"],["light","สว่างเสมอ"],["dark","มืดเสมอ"]].map(x=>'<button class="chip" data-a="mode-set" data-v="'+x[0]+'" aria-pressed="'+(t.mode===x[0])+'">'+x[1]+'</button>').join("")+'</div><p class="small muted">เลือกแยกแต่ละเครื่อง ไม่กระทบข้อมูลขายหรือสต๊อก · บูธแดดจ้าแนะนำ “สว่างเสมอ”</p>';}
+function dlgTheme(){openDlg({title:"หน้าตาแอป",body:themeHtml,foot:'<button class="btn primary block" data-a="dlg-close">เสร็จ</button>'})}
+themeApply();
+try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(themeGet().mode==="auto"){themeApply();render()}})}catch(e){}
 function renderBoothChip(){
   const el=$("#boothChip");if(!el)return;const loc=posLoc();
   if(U.ch!=="BOOTH"||loc.indexOf("B:")!==0){el.hidden=true;return}
@@ -2808,7 +2841,7 @@ function saveUsers(){
 }
 function dlgMe(){
   openDlg({title:"ผู้ใช้เครื่องนี้",body:'<div class="kpi"><div class="l">ตอนนี้ใช้เป็น</div><div class="v" style="font-size:20px">'+esc(ME&&ME.name||"PIN ร้าน")+'</div><div class="small muted">'+(ME&&ME.role==="admin"?"แอดมิน · ทำได้ทุกอย่าง":"พนักงาน · ขาย ย้ายของ ของแถม ปิดยอดวัน")+'</div></div><p class="small muted">เครื่องที่ใช้ร่วมกัน เช่น iPad ร้าน กด "เปลี่ยนผู้ใช้" แล้วใส่ PIN ของคนที่จะขายต่อ บิลถัดไปจะเป็นชื่อคนนั้น'+(PEND.length?'<br><b>ยังมี '+PEND.length+' รายการรอส่ง</b> ต้องส่งให้เสร็จก่อนเปลี่ยนคน':'')+'</p>',
-    foot:'<button class="btn primary block" data-a="me-switch">เปลี่ยนผู้ใช้</button>'});
+    foot:'<button class="btn" data-a="theme-open">🎨 หน้าตาแอป</button><button class="btn primary" style="flex:1" data-a="me-switch">เปลี่ยนผู้ใช้</button>'});
 }
 
 /* ================= Settings ================= */
@@ -2817,8 +2850,8 @@ function vSettings(){
   const d=draft();const dirty=JSON.stringify(d)!==JSON.stringify(cfg());
   let h='<div class="sec-h"><h2>ตั้งค่า</h2>'+(dirty?'<button class="btn primary" data-a="cfg-save">บันทึกการตั้งค่า</button>':"")+'</div>';
   if(dirty)h+='<div class="banner">มีการแก้ไขที่ยังไม่บันทึก <button class="btn sm" data-a="cfg-reset">ยกเลิกการแก้</button></div>';
-  h+='<div class="chips">'+[["users","ผู้ใช้"],["prices","ราคา"],["bundles","เซ็ต / Gift"],["scents","กลิ่น"],["types","สินค้า"],["mats","วัตถุดิบ"],["recipes","สูตรผลิต"],["shop","ร้าน & เครื่องนี้"],["data","ข้อมูล & ซิงก์"]].map(x=>'<button class="chip" data-a="set-tab" data-v="'+x[0]+'" aria-pressed="'+(U.setTab===x[0])+'">'+x[1]+'</button>').join("")+'</div>';
-  return h+({prices:setPrices,bundles:setBundles,scents:setScents,types:setTypes,mats:setMats,recipes:setRecipes,shop:setShop,users:setUsers,data:setData}[U.setTab]||setShop)(d);
+  h+='<div class="chips">'+[["users","ผู้ใช้"],["prices","ราคา"],["bundles","เซ็ต / Gift"],["scents","กลิ่น"],["types","สินค้า"],["mats","วัตถุดิบ"],["recipes","สูตรผลิต"],["shop","ร้าน & เครื่องนี้"],["theme","หน้าตาแอป"],["data","ข้อมูล & ซิงก์"]].map(x=>'<button class="chip" data-a="set-tab" data-v="'+x[0]+'" aria-pressed="'+(U.setTab===x[0])+'">'+x[1]+'</button>').join("")+'</div>';
+  return h+({prices:setPrices,bundles:setBundles,scents:setScents,types:setTypes,mats:setMats,recipes:setRecipes,shop:setShop,users:setUsers,data:setData,theme:()=>themeHtml()}[U.setTab]||setShop)(d);
 }
 function setPrices(d){
   return '<p class="small muted">ราคาต่อชิ้นแยกช่องทาง ช่องที่เว้นว่างจะใช้ราคาบูธ IG ใช้กับ LINE/TikTok ไม่ได้ตั้งแยก จะใช้ราคาบูธ</p><div class="card scroll-x"><table class="tbl"><thead><tr><th>สินค้า</th>'+PRICE_CH.map(c=>'<th class="r">'+esc(chName(c))+'</th>').join("")+'</tr></thead><tbody>'+d.types.map((t,i)=>'<tr><td>'+esc(t.n)+'</td>'+PRICE_CH.map(c=>'<td class="r"><input class="inp num" style="width:90px;min-height:40px;text-align:right" inputmode="decimal" value="'+(t.prices[c]||"")+'" data-i="cfg-price" data-t="'+i+'" data-c="'+c+'" aria-label="ราคา '+esc(t.n)+' '+c+'"></td>').join("")+'</tr>').join("")+'</tbody></table></div>';
@@ -2971,6 +3004,9 @@ const A={
   // settings
   "set-tab":el=>{U.tab="settings";U.setTab=el.dataset.v;if(el.dataset.v==="users")USERS=null;render()},
   "me":()=>dlgMe(),
+  "theme-open":()=>dlgTheme(),
+  "pal-set":el=>themeSet("pal",el.dataset.v),
+  "mode-set":el=>themeSet("mode",el.dataset.v),
   "me-switch":()=>{if(PEND.length){syncNow();return toast("ส่งรายการที่ค้างให้เสร็จก่อน (ต่อเน็ต) แล้วกดอีกครั้ง")}LS.set(K.pin,"");ME=null;LS.set(K.me,null);closeDlg();render();askPin()},
   "us-reload":()=>{USERS=null;render()},
   "us-add":()=>{USERS.list.push({name:"",pin:"",role:"staff",active:true});USERS.dirty=true;render()},
