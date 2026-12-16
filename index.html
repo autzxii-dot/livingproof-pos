@@ -284,6 +284,14 @@ h2{font-size:20px} h3{font-size:16px}
 .v.num,.bx .v,.bx.hero .v,.done-wrap .num{font-family:"Butler","Iowan Old Style",Palatino,Georgia,serif!important;font-weight:700}
 .brand>span:last-child{font-family:"Butler",Georgia,serif;font-weight:500}
 .brand small{font-family:inherit}
+
+/* v19 ปัดลบ + เลิกทำ */
+.cline{background:var(--surface);position:relative;touch-action:pan-y}
+.cline.swipe-del{box-shadow:inset -6px 0 0 var(--bad)}
+.toast.undo{display:flex;gap:12px;align-items:center;position:relative;overflow:hidden;padding-right:8px}
+.undo-btn{background:none;border:0;color:#fff;font-weight:700;text-decoration:underline;font:inherit;font-weight:700;padding:6px 8px;min-height:36px}
+.undo-bar{position:absolute;left:0;bottom:0;height:3px;background:rgba(255,255,255,.7);animation:undoBar 5s linear forwards}
+@keyframes undoBar{from{width:100%}to{width:0}}
 </style>
 </head>
 <body>
@@ -1796,12 +1804,13 @@ function mergeDefaults(c){
   return c;
 }
 function build(events){
-  const st={config:clone(DEFAULT_CONFIG),stock:{},orders:[],booths:{},dayCloses:[],moves:[],demo:false,listed:{},mat:{},matCost:{},matIns:[],matMoves:[]};
+  const st={config:clone(DEFAULT_CONFIG),stock:{},orders:[],booths:{},dayCloses:[],counts:[],countDone:{},moves:[],demo:false,listed:{},mat:{},matCost:{},matIns:[],matMoves:[]};
   const inById={},claimEvs=[];
   const addM=(id,q)=>{if(!id||!q)return;st.mat[id]=Math.round(((st.mat[id]||0)+q)*1000)/1000};
   const evs=events.slice().sort((a,b)=>a.ts<b.ts?-1:a.ts>b.ts?1:(a.id<b.id?-1:1));
   const voids={};
   evs.forEach(e=>{if(e.type==="VOID")voids[e.d.orderId]=e});
+  evs.forEach(e=>{if(e.type==="ADJUST"&&e.d&&e.d.countId)st.countDone[e.d.countId]=e.d.countResult||"approved"});
   const add=(loc,sku,q)=>{if(!loc||!sku||!q)return;const L=st.stock[loc]||(st.stock[loc]={});L[sku]=(L[sku]||0)+q};
   evs.forEach(e=>{
     const d=e.d||{};if(d.demo)st.demo=true;
@@ -1818,7 +1827,7 @@ function build(events){
         st.orders.push(o);break;}
       case "BOOTH": st.booths[d.id]=Object.assign(st.booths[d.id]||{status:"OPEN"},d);break;
       case "BOOTH_STATUS": if(st.booths[d.id])st.booths[d.id].status=d.status;break;
-      case "DAY_CLOSE": st.dayCloses.push(Object.assign({ts:e.ts},d));break;
+      case "DAY_CLOSE": if(d.kind==="count")st.counts.push(Object.assign({id:e.id,ts:e.ts},d));else st.dayCloses.push(Object.assign({ts:e.ts},d));break;
       case "LISTING": {const LL=st.listed[d.ch]||(st.listed[d.ch]={});(d.lines||[]).forEach(l=>LL[l.sku]=Math.max(0,+l.qty||0));break;}
       case "MAT_IN": {
         (d.lines||[]).forEach(l=>{addM(l.mat,(+l.qty||0)-(+l.bad||0));if(+l.cost>0&&+l.qty>0){const c=st.matCost[l.mat]||(st.matCost[l.mat]={v:0,q:0});c.v+=+l.cost;c.q+=+l.qty}});
@@ -1917,6 +1926,21 @@ function drawDlg(){
 function closeDlg(){DLG=null;drawDlg()}
 let toastT=null;
 function toast(msg){const t=$("#toast");t.innerHTML='<div class="toast" role="status">'+esc(msg)+'</div>';clearTimeout(toastT);toastT=setTimeout(()=>t.innerHTML="",2600)}
+/* แจ้งเตือนพร้อมปุ่มเลิกทำ 5 วิ (แถบนับถอยหลัง) */
+let UNDO=null;
+function toastUndo(msg,fn){const t=$("#toast");UNDO=fn;t.innerHTML='<div class="toast undo" role="status"><span>'+esc(msg)+'</span><button class="undo-btn" data-a="undo">เลิกทำ</button><i class="undo-bar"></i></div>';clearTimeout(toastT);toastT=setTimeout(()=>{t.innerHTML="";UNDO=null},5000)}
+function cartRemove(i){const l=U.cart[i];if(!l)return;U.cart.splice(i,1);render();if(DLG&&DLG.body===cartHtml)drawDlg();
+  toastUndo("ลบ "+(l.sub?l.sub+" · ":"")+l.n,()=>{U.cart.splice(Math.min(i,U.cart.length),0,l);render();if(DLG&&DLG.body===cartHtml)drawDlg()})}
+/* ปัดซ้ายที่รายการในตะกร้าเพื่อลบ */
+(function(){let sx=0,sy=0,el=null,dx=0;
+  document.addEventListener("touchstart",e=>{const c=e.target.closest&&e.target.closest(".cline");if(!c||e.target.closest("input,button"))return;el=c;sx=e.touches[0].clientX;sy=e.touches[0].clientY;dx=0;el.style.transition="none"},{passive:true});
+  document.addEventListener("touchmove",e=>{if(!el)return;dx=e.touches[0].clientX-sx;const dy=e.touches[0].clientY-sy;if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dx)<10){el.style.transform="";el=null;return}if(dx<0){el.style.transform="translateX("+dx+"px)";el.classList.toggle("swipe-del",dx<-80)}},{passive:true});
+  document.addEventListener("touchend",()=>{if(!el)return;const c=el;el=null;c.style.transition="transform .2s";if(dx<-80){c.style.transform="translateX(-110%)";setTimeout(()=>cartRemove(+c.dataset.i),180)}else{c.style.transform="";c.classList.remove("swipe-del")}});
+})();
+/* ตัวเลขยอดวิ่งขึ้น */
+function countUp(){document.querySelectorAll("[data-countup]").forEach(el=>{const to=+el.dataset.countup;if(!isFinite(to)||el.dataset.done)return;el.dataset.done=1;
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;const t0=performance.now(),D=600;
+  const f=n=>{const p=Math.min(1,(n-t0)/D),e=1-Math.pow(1-p,3);el.textContent=money(Math.round(to*e));if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
 function askPin(){openDlg({title:"ใส่ PIN",body:'<p class="muted small">ใส่ PIN ของคุณ (หรือ PIN ร้าน) ครั้งเดียวต่อเครื่อง เครื่องจะจำไว้</p><label class="field">PIN<input id="pinIn" inputmode="numeric" autocomplete="off"></label>',foot:'<button class="btn primary block" data-a="pin-save">บันทึก</button>'})}
 
 /* ================= tabs ================= */
@@ -1942,7 +1966,9 @@ function render(){
   renderTabs();renderSync();
   const m=$("#main");const y=m.scrollTop;
   if(!isAdmin()&&["mat","settings"].indexOf(U.tab)>=0)U.tab="pos";
-  m.innerHTML='<div class="page">'+demoBanner()+({pos:vPos,stock:vStock,mat:vMat,booth:vBooth,report:vReport,settings:vSettings}[U.tab])()+'</div>';
+  const _rk=U.tab+"|"+(U.rep||"")+"|"+(U.repBooth||"");const _same=render._k===_rk;render._k=_rk;
+  m.innerHTML='<div class="page">'+demoBanner()+(U.tab!=="pos"?countBanner():"")+({pos:vPos,stock:vStock,mat:vMat,booth:vBooth,report:vReport,settings:vSettings}[U.tab])()+'</div>';
+  if(!_same)countUp();
   m.scrollTop=y;
   if(DLG)drawDlg();
 }
@@ -2071,11 +2097,11 @@ function posSearch(loc){
   return '<div class="card flat list">'+rows.slice(0,60).map(r=>{const sku=skuOf(r[0].id,r[1].id),q=qty(loc,sku);return '<div class="li"><span class="sw" style="background:'+r[1].c+'"></span><div class="grow"><div style="font-weight:600">'+esc(r[1].n)+'</div><div class="small muted">'+esc(r[0].n)+' · คงเหลือ <span class="num">'+q+'</span></div></div><button class="btn sm primary" data-a="pos-add" data-v="'+sku+'">+ เพิ่ม</button></div>'}).join("")+'</div>';
 }
 function cartHtml(){
-  if(!U.cart.length)return '<div class="empty">ตะกร้าว่าง<br><span class="small">แตะสินค้าเพื่อเพิ่ม</span></div>';
+  if(!U.cart.length)return '<div class="empty"><span class="lpmark" style="width:44px;height:44px;margin:0 auto 8px;display:block">'+LP_LOGO+'</span>ตะกร้าว่าง<br><span class="small">แตะสินค้า หรือปุ่ม “ขายบ่อย” เพื่อเพิ่ม · ปัดซ้ายที่รายการเพื่อลบ</span></div>';
   const t=cartTotals();
   let h='<div class="cart"><div class="sec-h"><h3>ตะกร้า · '+esc(chName(U.ch))+'</h3><button class="btn sm" data-a="cart-clear">ล้าง</button></div><div>';
   U.cart.forEach((l,i)=>{
-    h+='<div class="cline"><div><div class="nm">'+esc(l.n)+'</div><div class="sub">'+esc(l.sub||"")+(l.price!==l.base?' · <s>'+money(l.base)+'</s> '+money(l.price):' · '+money(l.price))+'</div></div><div class="amt num">'+money(l.price*l.qty)+'</div><div class="ctl"><div class="stepper"><button data-a="cl-dec" data-v="'+i+'" aria-label="ลด">−</button><input class="num" value="'+l.qty+'" inputmode="numeric" data-i="cl-qty" data-v="'+i+'" aria-label="จำนวน"><button data-a="cl-inc" data-v="'+i+'" aria-label="เพิ่ม">+</button></div><button class="btn sm" data-a="cl-price" data-v="'+i+'">ราคา/ลด</button></div></div>';
+    h+='<div class="cline" data-i="'+i+'"><div><div class="nm">'+esc(l.n)+'</div><div class="sub">'+esc(l.sub||"")+(l.price!==l.base?' · <s>'+money(l.base)+'</s> '+money(l.price):' · '+money(l.price))+'</div></div><div class="amt num">'+money(l.price*l.qty)+'</div><div class="ctl"><div class="stepper"><button data-a="cl-dec" data-v="'+i+'" aria-label="ลด">−</button><input class="num" value="'+l.qty+'" inputmode="numeric" data-i="cl-qty" data-v="'+i+'" aria-label="จำนวน"><button data-a="cl-inc" data-v="'+i+'" aria-label="เพิ่ม">+</button></div><button class="btn sm" data-a="cl-price" data-v="'+i+'">ราคา/ลด</button></div></div>';
   });
   h+='</div><div class="tot num"><span>ราคาปกติ</span><span>'+money(t.gross)+'</span>';
   if(t.lineDisc)h+='<span>ส่วนลดรายชิ้น</span><span>−'+money(t.lineDisc)+'</span>';
@@ -2302,6 +2328,37 @@ function prevBoothPrefill(to){
 function dlgUsage(){openPicker({title:"ของแถม / เทสเตอร์ / เสียหาย",okText:"บันทึก",loc:realLoc(),kind:"GIFT",showSys:realLoc(),
   head:()=>'<div class="chips">'+USAGE_KINDS.map(k=>'<button class="chip" data-a="pk-kind" data-v="'+k.id+'" aria-pressed="'+(PK.kind===k.id)+'">'+k.n+'</button>').join("")+'</div>'+locSelect("pkLoc","ตัดจาก",PK.loc),
   done:()=>{const l=pickerLines();if(!l.length)return fail("ยังไม่ได้ใส่จำนวน");emit("USAGE",{loc:PK.loc,kind:PK.kind,lines:l});toast("บันทึก "+USAGE_KINDS.find(k=>k.id===PK.kind).n+" แล้ว")}})}
+/* นับของแบบส่งให้แอดมินอนุมัติ: ใครก็ส่งได้ (เป็น DAY_CLOSE kind:"count" ไม่มี event type ใหม่) · แอดมินกดอนุมัติ = ADJUST d.countId */
+function dlgCountSubmit(bid){
+  const loc="B:"+bid;const sys={};const L=S.stock[loc]||{};Object.keys(L).forEach(k=>{if(L[k]!==0)sys[k]=L[k]});
+  openPicker({title:"นับของที่เหลือ · "+locName(loc),mode:"count",okText:"ส่งยอดนับให้แอดมิน",sys:sys,only:null,loc:loc,
+    head:()=>'<p class="small muted">นับของจริงแล้วใส่ตัวเลข · ตัวที่ตรงกับระบบไม่ต้องแตะ · ส่งแล้วแอดมินกดอนุมัติ สต๊อกถึงจะเปลี่ยน</p>',
+    done:()=>{const lines=[];const all=Object.assign({},PK.sys,PK.lines);Object.keys(all).forEach(k=>{const q=Math.max(0,Math.round(all[k]||0));if(q||PK.sys[k])lines.push({sku:k,qty:q})});
+      const diff=lines.filter(l=>l.qty!==(PK.sys[l.sku]||0)).length;
+      emit("DAY_CLOSE",{kind:"count",boothId:bid,loc:loc,date:ymd(),lines:lines,diffCount:diff,by:ME&&ME.name||""});
+      toast(diff?"ส่งยอดนับแล้ว · ต่างจากระบบ "+diff+" รายการ รอแอดมินอนุมัติ":"ส่งยอดนับแล้ว · ตรงกับระบบทั้งหมด")}});
+}
+function pendingCounts(){return (S.counts||[]).filter(c=>!S.countDone[c.id])}
+/* ยอดที่ควรเป็นตอนนี้ = ยอดนับ − ที่ขาย/ใช้/ย้ายออก หลังเวลานับ (+ ย้ายเข้า) → ส่วนต่างกับระบบตอนนี้ */
+function countDiffs(c){
+  const after=EV.filter(e=>e.ts>c.ts&&e.id!==c.id);const delta={};
+  const st=build(EV.filter(e=>e.ts<=c.ts||e.id===c.id));const sysAt=st.stock[c.loc]||{};
+  const out=[];const seen={};
+  c.lines.forEach(l=>{seen[l.sku]=1;const d=l.qty-(sysAt[l.sku]||0);if(d)out.push({sku:l.sku,delta:d,n:skuName(l.sku),sys:sysAt[l.sku]||0,cnt:l.qty})});
+  return out;
+}
+function dlgCountReview(cid){
+  const c=(S.counts||[]).find(x=>x.id===cid);if(!c)return;const ds=countDiffs(c);
+  const up=ds.filter(x=>x.delta>0),dn=ds.filter(x=>x.delta<0);
+  const row=x=>'<div class="li"><span class="grow">'+esc(x.n)+'</span><span class="small muted num">ระบบ '+x.sys+' → นับ '+x.cnt+'</span><b class="num" style="color:'+(x.delta<0?'var(--bad)':'var(--good)')+';min-width:46px;text-align:right">'+(x.delta>0?"+":"")+x.delta+'</b></div>';
+  openDlg({title:"ยอดนับ · "+locName(c.loc),wide:true,body:'<p class="small muted">ส่งโดย '+esc(c.by||"-")+' · '+esc(thDate(c.date||dayOf(c.ts)))+' '+new Date(c.ts).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})+' · ส่วนต่างคิดจากยอดระบบ ณ เวลาที่นับ (บิลที่ขายหลังนับไม่กระทบ)</p>'+
+    (ds.length?(dn.length?'<h3>น้อยกว่าระบบ '+dn.reduce((a,x)=>a-x.delta,0)+' ชิ้น <span class="small muted">(ขายไม่กดบิล / แถม / หาย)</span></h3><div class="card flat list">'+dn.map(row).join("")+'</div>':'')+(up.length?'<h3>มากกว่าระบบ '+up.reduce((a,x)=>a+x.delta,0)+' ชิ้น <span class="small muted">(เติมของไม่ได้ลง / นับเกิน)</span></h3><div class="card flat list">'+up.map(row).join("")+'</div>':''):'<div class="banner" style="background:var(--accent-soft)">ตรงกับระบบทุกรายการ ✓</div>'),
+    foot:'<button class="btn" data-a="cnt-reject" data-v="'+c.id+'">ไม่ใช้ยอดนี้</button><button class="btn primary" style="flex:1" data-a="cnt-approve" data-v="'+c.id+'">'+(ds.length?"อนุมัติ ปรับสต๊อกตามที่นับ":"รับทราบ")+'</button>'});
+}
+function countBanner(){
+  if(!isAdmin())return "";const p=pendingCounts();if(!p.length)return "";
+  return '<div class="banner" style="background:var(--gold-soft);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="grow">มียอดนับของรออนุมัติ '+p.length+' รายการ</span>'+p.slice(0,3).map(c=>'<button class="btn sm" data-a="cnt-open" data-v="'+c.id+'">'+esc(locName(c.loc))+' · '+esc(c.by||"")+' ('+(c.diffCount||0)+' ต่าง)</button>').join("")+'</div>';
+}
 function dlgCount(loc,onlyNonZero){
   const sys={};const L=S.stock[loc]||{};Object.keys(L).forEach(k=>{if(L[k]!==0)sys[k]=L[k]});
   const only=onlyNonZero?Object.assign({},sys):null;
@@ -2391,7 +2448,7 @@ function vBoothDetail(b){
   let h='<div class="row"><button class="btn sm" data-a="bt-back">← ทุกงาน</button></div><div class="sec-h"><div><h2>'+esc(b.name)+'</h2><div class="small muted">'+thDate(b.start)+(b.end&&b.end!==b.start?" – "+thDate(b.end):"")+'</div></div><span class="pill '+(open?"":"grey")+'">'+(open?"เปิดอยู่":"ปิดแล้ว")+'</span></div>';
   h+='<div class="kpis"><div class="kpi"><div class="l">ยอดขายสุทธิ</div><div class="v num">'+money(s.net)+'</div></div><div class="kpi"><div class="l">เอามา / ขายไป</div><div class="v num">'+s.taken+' / '+s.sold+'</div></div><div class="kpi"><div class="l">ควรเหลือที่บูธ</div><div class="v num">'+s.left+'</div></div><div class="kpi"><div class="l">แถม·เทสเตอร์ / ส่วนต่าง</div><div class="v num">'+s.used+' / '+(s.adj>0?"+":"")+s.adj+'</div></div></div>';
   if(open){
-    h+='<div class="row"><button class="btn primary" data-a="bt-sell" data-v="'+b.id+'">ไปหน้าขาย</button><button class="btn" data-a="bt-prep" data-v="'+b.id+'">'+(s.taken?"เติมของจากบ้าน":"เตรียมของไปบูธ")+'</button>'+(lowAll().length?'<button class="btn" data-a="st-low">ของใกล้หมด '+lowAll().length+'</button>':'')+'<button class="btn" data-a="bt-use" data-v="'+b.id+'">ของแถม / เทสเตอร์</button><button class="btn" data-a="bt-dayclose" data-v="'+b.id+'">ปิดยอดวันนี้</button>'+(isAdmin()?'<button class="btn" data-a="bt-close-quick" data-v="'+b.id+'">ปิดบูธ ย้ายของกลับบ้าน (ไม่นับ)</button><button class="btn danger" data-a="bt-close" data-v="'+b.id+'">ปิดบูธ + นับของ</button>':'')+'</div>';
+    h+='<div class="row"><button class="btn primary" data-a="bt-sell" data-v="'+b.id+'">ไปหน้าขาย</button><button class="btn" data-a="bt-prep" data-v="'+b.id+'">'+(s.taken?"เติมของจากบ้าน":"เตรียมของไปบูธ")+'</button>'+(lowAll().length?'<button class="btn" data-a="st-low">ของใกล้หมด '+lowAll().length+'</button>':'')+'<button class="btn" data-a="bt-use" data-v="'+b.id+'">ของแถม / เทสเตอร์</button><button class="btn" data-a="bt-dayclose" data-v="'+b.id+'">ปิดยอดวันนี้</button><button class="btn" data-a="bt-count" data-v="'+b.id+'">นับของที่เหลือ</button>'+(isAdmin()?'<button class="btn" data-a="bt-close-quick" data-v="'+b.id+'">ปิดบูธ ย้ายของกลับบ้าน (ไม่นับ)</button><button class="btn danger" data-a="bt-close" data-v="'+b.id+'">ปิดบูธ + นับของ</button>':'')+'</div>';
   }
   // daily table
   const days={};S.orders.filter(o=>o.boothId===b.id&&!o.void).forEach(o=>{const d=dayOf(o.ts);const x=days[d]||(days[d]={orders:0,items:0,gross:0,disc:0,net:0,pay:{}});x.orders++;x.items+=o.items;x.gross+=o.gross;x.disc+=o.lineDisc+o.billDisc;x.net+=o.net;o.payments.forEach(p=>x.pay[p.m]=(x.pay[p.m]||0)+p.amt)});
@@ -2800,7 +2857,7 @@ function vReport(){
   const payOf=m=>ok.reduce((a,o)=>a+o.payments.filter(p=>p.m===m).reduce((x,p)=>x+p.amt,0),0);
   const topM={};ok.forEach(o=>o.lines.forEach(l=>{const k=l.kind==="bundle"?l.n:(l.sub+" · "+l.n);topM[k]=(topM[k]||0)+l.qty}));const top=Object.entries(topM).sort((a,b)=>b[1]-a[1])[0];
   const lowN=lowAll().length;
-  h+='<div class="bento"><div class="bx hero"><div class="l">ยอดสุทธิ · '+esc(r.label)+(U.repBooth&&S.booths[U.repBooth]?' · '+esc(S.booths[U.repBooth].name):'')+'</div><div class="v num">'+money(net)+'</div><div class="split num"><span>QR / โอน<b>'+money(payOf("QR")+payOf("TRANSFER"))+'</b></span><span>เงินสด<b>'+money(payOf("CASH"))+'</b></span>'+(payOf("CARD")+payOf("OTHER")?'<span>อื่น ๆ<b>'+money(payOf("CARD")+payOf("OTHER"))+'</b></span>':'')+'</div></div>'+
+  h+='<div class="bento"><div class="bx hero"><div class="l">ยอดสุทธิ · '+esc(r.label)+(U.repBooth&&S.booths[U.repBooth]?' · '+esc(S.booths[U.repBooth].name):'')+'</div><div class="v num" data-countup="'+net+'">'+money(net)+'</div><div class="split num"><span>QR / โอน<b>'+money(payOf("QR")+payOf("TRANSFER"))+'</b></span><span>เงินสด<b>'+money(payOf("CASH"))+'</b></span>'+(payOf("CARD")+payOf("OTHER")?'<span>อื่น ๆ<b>'+money(payOf("CARD")+payOf("OTHER"))+'</b></span>':'')+'</div></div>'+
     '<div class="bx"><div class="l">บิล · ชิ้น</div><div class="v num">'+ok.length+' · '+int(items)+'</div></div>'+
     '<div class="bx"><div class="l">เฉลี่ยต่อบิล</div><div class="v num">'+money(ok.length?net/ok.length:0)+'</div></div>'+
     '<div class="bx gold"><div class="l">ขายดีสุด</div><div class="sm">'+(top?esc(top[0]):'—')+'</div><div class="small muted num">'+(top?top[1]+' ชิ้น':'')+'</div></div>'+
@@ -2948,7 +3005,8 @@ const A={
   "askpr-zero":el=>{closeDlg();addSkuToCart(el.dataset.v,0)},
   "askpr-ok":el=>{const v=num($("#askPr").value);if(!v)return toast("ใส่ราคาก่อน");closeDlg();addSkuToCart(el.dataset.v,v)},
   "cart-open":()=>openDlg({title:"ตะกร้า",body:cartHtml}),
-  "cart-clear":()=>{U.cart=[];U.bill=null;endEdit();if(DLG)closeDlg();render()},
+  "cart-clear":()=>{const keep=U.cart.slice(),kb=U.bill,ed=U.editOf;U.cart=[];U.bill=null;endEdit();if(DLG)closeDlg();render();if(keep.length&&!ed)toastUndo("ล้างตะกร้าแล้ว",()=>{U.cart=keep;U.bill=kb;render()})},
+  "undo":()=>{const f=UNDO;UNDO=null;$("#toast").innerHTML="";if(f)f()},
   "bill-edit":el=>startEditBill(el.dataset.v),
   "rep-line":()=>dlgLineSummary(),
   "low-here":()=>dlgLowHere(),
@@ -2978,7 +3036,7 @@ const A={
   "short-add":el=>{const p=U.shortPend||{};const sku=el.dataset.v;SHORT_ACK[sku]=cartUse(sku)+1;closeDlg();addSkuToCart(sku,p.pr,true);if(p.back)scentDlg(p.back)},
   "short-no":el=>{closeDlg();if(el.dataset.v)scentDlg(el.dataset.v);else render()},
   "short-pay":()=>{shortList().forEach(x=>SHORT_ACK[x.sku]=x.need);closeDlg();A["pay-open"]()},
-  "cl-dec":el=>{const l=U.cart[+el.dataset.v];l.qty--;if(l.qty<=0)U.cart.splice(+el.dataset.v,1);render()},
+  "cl-dec":el=>{const i=+el.dataset.v,l=U.cart[i];if(l.qty<=1)return cartRemove(i);l.qty--;render()},
   "cl-price":el=>linePriceDlg(+el.dataset.v),
   "cl-del":el=>{U.cart.splice(+el.dataset.v,1);closeDlg();render()},
   "lp-pct":el=>{const i=+$("[data-a=lp-ok]").dataset.v;const l=U.cart[i];$("#lpPrice").value=Math.round(l.base*(100-+el.dataset.v))/100},
@@ -3028,6 +3086,11 @@ const A={
   "bt-prep":el=>dlgTransfer("HOME","B:"+el.dataset.v,"เตรียม / เติมของไปบูธ"),
   "bt-use":el=>{U.stockLoc="B:"+el.dataset.v;dlgUsage()},
   "bt-dayclose":el=>dlgDayClose(el.dataset.v),
+  "bt-count":el=>dlgCountSubmit(el.dataset.v),
+  "cnt-open":el=>dlgCountReview(el.dataset.v),
+  "cnt-approve":el=>{const c=S.counts.find(x=>x.id===el.dataset.v);if(!c)return;const ds=countDiffs(c);
+    emit("ADJUST",{loc:c.loc,reason:"นับสต๊อก",note:"ยอดนับจาก "+(c.by||"-")+" "+(c.date||""),countId:c.id,countResult:"approved",lines:ds.map(x=>({sku:x.sku,delta:x.delta,n:x.n}))});closeDlg();render();toast(ds.length?"ปรับสต๊อก "+ds.length+" รายการแล้ว":"รับทราบแล้ว")},
+  "cnt-reject":el=>{emit("ADJUST",{loc:(S.counts.find(x=>x.id===el.dataset.v)||{}).loc||"HOME",reason:"ไม่ใช้ยอดนับ",countId:el.dataset.v,countResult:"rejected",lines:[]});closeDlg();render();toast("ไม่ใช้ยอดนับนี้")},
   "dc-ok":el=>{const x=DLG.dc;const exp=num(x.open)+x.cash+num(x.cin)-num(x.cout);emit("DAY_CLOSE",{boothId:el.dataset.v,date:x.date,open:num(x.open),cashSales:x.cash,cashIn:num(x.cin),cashOut:num(x.cout),expected:exp,counted:x.count===""?null:num(x.count),diff:x.count===""?0:Math.round((num(x.count)-exp)*100)/100,qrSales:x.qr,kshop:x.kshop===""?null:num(x.kshop),kshopDiff:x.kshop===""?null:Math.round((num(x.kshop)-x.qr)*100)/100});closeDlg();render();toast("ปิดยอดวันนี้แล้ว")},
   "bt-close":el=>dlgCloseBooth(el.dataset.v),
   "bt-reopen":el=>dlgReopen(el.dataset.v),

@@ -1,5 +1,5 @@
 // Living Proof POS — เปิดแอปได้แม้ไม่มีเน็ต (เก็บหน้าแอปไว้ในเครื่อง) · ไม่ยุ่งกับการส่งข้อมูล (POST)
-const V='lp-90e3688e15', IMG='lp-img';
+const V='lp-80858b7bf1', IMG='lp-img';
 const CORE=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V&&k!==IMG).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
