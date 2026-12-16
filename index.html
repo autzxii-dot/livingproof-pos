@@ -103,6 +103,8 @@ h2{font-size:20px} h3{font-size:16px}
 .li .grow{flex:1;min-width:0}
 .pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;background:var(--accent-soft);color:var(--accent)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.grey{background:var(--bg);color:var(--muted)}
+.banner.practice{background:#fff4d6;border:2px dashed #c99a2e}
+html[data-practice] body{box-shadow:inset 0 4px 0 #c99a2e}
 .banner{border-radius:12px;padding:12px 14px;background:var(--warn-soft);color:var(--ink);font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .banner b{color:var(--warn)}
 .sw{width:14px;height:14px;border-radius:50%;flex:none;border:1px solid rgba(0,0,0,.12)}
@@ -1777,7 +1779,8 @@ let CURSOR=LS.get(K.cur,0);
 let S=null;                        // derived state
 const U={tab:"pos",cat:"ALL",q:"",ch:"BOOTH",loc:(()=>{try{return JSON.parse(localStorage.getItem("lp_loc"))||null}catch(e){return null}})(),cart:[],bill:null,stockLoc:"ALL",stockQ:"",showZero:false,rep:"today",repBooth:"",boothSel:null,setTab:"prices",draft:null,matTab:"stock"};
 
-function save(){LS.set(K.ev,EV);LS.set(K.pend,PEND);LS.set(K.cur,CURSOR)}
+let PRACTICE=null; /* โหมดฝึก: เก็บของจริงไว้ ใช้สำเนาในหน่วยความจำ ไม่บันทึก ไม่ซิงก์ */
+function save(){if(PRACTICE)return;LS.set(K.ev,EV);LS.set(K.pend,PEND);LS.set(K.cur,CURSOR)}
 /* ---- users & permissions (server decides; the app only hides what staff can't do) ---- */
 const STAFF_OK={SALE:1,TRANSFER:1,USAGE:1,DAY_CLOSE:1};
 let ME=LS.get(K.me,null);
@@ -1788,6 +1791,7 @@ function emit(type,d){
   if(!can(type)){toast("ต้องเป็นแอดมินถึงทำได้");return null}
   d=d||{};if(MODE==="sheet"&&ME&&ME.name)d.by=ME.name;
   const e={id:uid(),ts:new Date().toISOString(),dev:deviceCode(),type:type,d:d};
+  if(PRACTICE){d.practice=true;EV.push(e);rebuild();return e}
   EV.push(e);PEND.push(e.id);save();rebuild();scheduleSync(300);return e;
 }
 function rebuild(){S=build(EV)}
@@ -1804,7 +1808,7 @@ function mergeDefaults(c){
   return c;
 }
 function build(events){
-  const st={config:clone(DEFAULT_CONFIG),stock:{},orders:[],booths:{},dayCloses:[],counts:[],countDone:{},moves:[],demo:false,listed:{},mat:{},matCost:{},matIns:[],matMoves:[]};
+  const st={config:clone(DEFAULT_CONFIG),stock:{},orders:[],booths:{},dayCloses:[],counts:[],shifts:[],countDone:{},moves:[],demo:false,listed:{},mat:{},matCost:{},matIns:[],matMoves:[]};
   const inById={},claimEvs=[];
   const addM=(id,q)=>{if(!id||!q)return;st.mat[id]=Math.round(((st.mat[id]||0)+q)*1000)/1000};
   const evs=events.slice().sort((a,b)=>a.ts<b.ts?-1:a.ts>b.ts?1:(a.id<b.id?-1:1));
@@ -1827,7 +1831,7 @@ function build(events){
         st.orders.push(o);break;}
       case "BOOTH": st.booths[d.id]=Object.assign(st.booths[d.id]||{status:"OPEN"},d);break;
       case "BOOTH_STATUS": if(st.booths[d.id])st.booths[d.id].status=d.status;break;
-      case "DAY_CLOSE": if(d.kind==="count")st.counts.push(Object.assign({id:e.id,ts:e.ts},d));else st.dayCloses.push(Object.assign({ts:e.ts},d));break;
+      case "DAY_CLOSE": if(d.shift)st.shifts.push(Object.assign({id:e.id,ts:e.ts},d));if(d.kind==="count")st.counts.push(Object.assign({id:e.id,ts:e.ts},d));else if(!d.shift)st.dayCloses.push(Object.assign({ts:e.ts},d));break;
       case "LISTING": {const LL=st.listed[d.ch]||(st.listed[d.ch]={});(d.lines||[]).forEach(l=>LL[l.sku]=Math.max(0,+l.qty||0));break;}
       case "MAT_IN": {
         (d.lines||[]).forEach(l=>{addM(l.mat,(+l.qty||0)-(+l.bad||0));if(+l.cost>0&&+l.qty>0){const c=st.matCost[l.mat]||(st.matCost[l.mat]={v:0,q:0});c.v+=+l.cost;c.q+=+l.qty}});
@@ -1871,9 +1875,9 @@ function payName(id){const p=PAY.find(x=>x.id===id);return p?p.n:id}
 
 /* ================= sync ================= */
 let syncTimer=null,syncing=false,syncErr=null,lastSync=LS.get(K.last,null);
-function scheduleSync(ms){if(MODE!=="sheet")return;clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,ms||0)}
+function scheduleSync(ms){if(MODE!=="sheet"||PRACTICE)return;clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,ms||0)}
 function syncNow(){
-  if(MODE!=="sheet"){renderSync();return}
+  if(MODE!=="sheet"||PRACTICE){renderSync();return}
   if(syncing)return;syncing=true;renderSync();
   const ids=PEND.slice();const evs=EV.filter(e=>ids.indexOf(e.id)>=0);
   GSR().withSuccessHandler(res=>{
@@ -1903,6 +1907,7 @@ function renderSync(){
   const mb=$("#meBtn");if(mb){mb.hidden=MODE!=="sheet"||!ME;mb.innerHTML=meLabel()}
   const dot=$("#syncDot"),txt=$("#syncTxt");if(!dot)return;
   if(MODE!=="sheet"){dot.className="dot wait";txt.textContent="โหมดทดลอง · เก็บในเครื่อง";return}
+  if(PRACTICE){dot.className="dot wait";txt.textContent="โหมดฝึก · ไม่บันทึกจริง";return}
   if(syncing){dot.className="dot wait";txt.textContent="กำลังซิงก์…";return}
   if(syncErr){dot.className="dot bad";txt.textContent=PEND.length?("ออฟไลน์ · รอส่ง "+PEND.length):"ซิงก์ไม่ได้";return}
   if(PEND.length){dot.className="dot wait";txt.textContent="รอส่ง "+PEND.length;return}
@@ -1967,7 +1972,7 @@ function render(){
   const m=$("#main");const y=m.scrollTop;
   if(!isAdmin()&&["mat","settings"].indexOf(U.tab)>=0)U.tab="pos";
   const _rk=U.tab+"|"+(U.rep||"")+"|"+(U.repBooth||"");const _same=render._k===_rk;render._k=_rk;
-  m.innerHTML='<div class="page">'+demoBanner()+(U.tab!=="pos"?countBanner():"")+({pos:vPos,stock:vStock,mat:vMat,booth:vBooth,report:vReport,settings:vSettings}[U.tab])()+'</div>';
+  m.innerHTML='<div class="page">'+practiceBanner()+demoBanner()+(U.tab!=="pos"?countBanner():"")+({pos:vPos,stock:vStock,mat:vMat,booth:vBooth,report:vReport,settings:vSettings}[U.tab])()+'</div>';
   if(!_same)countUp();
   m.scrollTop=y;
   if(DLG)drawDlg();
@@ -1997,6 +2002,24 @@ function renderBoothChip(){
   const bid=loc.slice(2),b=S.booths[bid];if(!b){el.hidden=true;return}
   const today=ymd();const os=S.orders.filter(o=>o.boothId===bid&&!o.void&&dayOf(o.ts)===today);
   el.hidden=false;el.innerHTML='<b>📍 '+esc(b.name)+'</b><span class="num">วันนี้ '+money(os.reduce((a,o)=>a+o.net,0))+' · '+os.length+' บิล</span>';
+}
+function practiceEnter(){
+  if(PRACTICE)return;
+  if(syncing||PEND.length){syncNow();return toast("รอส่งรายการที่ค้างให้เสร็จก่อน (ต่อเน็ต) แล้วกดอีกครั้ง")}
+  clearTimeout(syncTimer);
+  PRACTICE={ev:EV,pend:PEND,cart:U.cart};EV=EV.slice();PEND=[];U.cart=[];U.bill=null;U.editOf=null;
+  document.documentElement.setAttribute("data-practice","1");closeDlg();rebuild();render();
+  toast("เข้าโหมดฝึกแล้ว · ลองกดได้เต็มที่ ไม่บันทึกจริง");
+}
+function practiceExit(){
+  if(!PRACTICE)return;
+  EV=PRACTICE.ev;PEND=PRACTICE.pend;U.cart=PRACTICE.cart||[];U.bill=null;U.editOf=null;PRACTICE=null;
+  document.documentElement.removeAttribute("data-practice");try{closeDlg()}catch(e){}rebuild();render();syncNow();
+  toast("ออกจากโหมดฝึกแล้ว · กลับมาใช้ข้อมูลจริง");
+}
+function practiceBanner(){
+  if(!PRACTICE)return "";
+  return '<div class="banner practice"><span class="grow"><b>🎓 โหมดฝึก</b> ลองขาย นับของ เปิด/ปิดกะ ยกเลิกบิลได้เต็มที่ · ไม่บันทึกจริง ไม่ตัดสต๊อกจริง · ปิดแอปหรือรีเฟรชก็กลับเป็นข้อมูลจริง</span><button class="btn sm" data-a="pr-exit">ออกจากโหมดฝึก</button></div>';
 }
 function demoBanner(){
   if(MODE==="sheet"||!S.demo)return "";
@@ -2035,7 +2058,7 @@ function vPos(){
   h+='<div class="row"><label class="field grow" for="posLoc">ตัดของจาก<select id="posLoc" data-i="pos-loc">'+locOpts.map(l=>'<option value="'+l+'" '+(l===loc?"selected":"")+'>'+esc(locName(l))+'</option>').join("")+'</select></label>';
   if(U.ch==="BOOTH"&&activeBooths().length>1)h+='<div class="banner" style="background:var(--warn-soft);width:100%">ตอนนี้เปิดบูธอยู่ '+activeBooths().length+' ที่ · เครื่องนี้ตัดของจาก <b>'+esc(locName(posLoc()))+'</b> · ถ้าไม่ใช่บูธที่ยืนขายอยู่ เปลี่ยนที่ช่อง “ตัดของจาก”</div>';
   h+='<label class="field grow" for="posQ">ค้นหา<input id="posQ" class="inp" type="search" placeholder="เช่น darling, 100" value="'+esc(U.q)+'" data-i="pos-q" autocomplete="off"></label></div>';
-  h+=lowBarHtml(loc);
+  h+=shiftNudge(loc)+lowBarHtml(loc);
   if(U.ch==="BOOTH"&&!ab.length)h+='<div class="banner">ยังไม่มีบูธที่เปิดอยู่ ตอนนี้จะตัดของจากบ้าน'+(isAdmin()?' <button class="btn sm" data-a="tab" data-v="booth">เปิดบูธ</button>':' (ให้แอดมินเปิดบูธก่อน)')+'</div>';
   h+='<div class="posgrid"><div class="pos">';
   h+='<div class="chips" role="group" aria-label="หมวด">'+[["ALL","ทั้งหมด"]].concat(Object.keys(CATS).map(k=>[k,CATS[k]])).concat([["SET","เซ็ต / Gift"]]).map(c=>'<button class="chip" data-a="pos-cat" data-v="'+c[0]+'" aria-pressed="'+(U.cat===c[0])+'">'+c[1]+'</button>').join("")+'</div>';
@@ -2329,20 +2352,75 @@ function dlgUsage(){openPicker({title:"ของแถม / เทสเตอ�
   head:()=>'<div class="chips">'+USAGE_KINDS.map(k=>'<button class="chip" data-a="pk-kind" data-v="'+k.id+'" aria-pressed="'+(PK.kind===k.id)+'">'+k.n+'</button>').join("")+'</div>'+locSelect("pkLoc","ตัดจาก",PK.loc),
   done:()=>{const l=pickerLines();if(!l.length)return fail("ยังไม่ได้ใส่จำนวน");emit("USAGE",{loc:PK.loc,kind:PK.kind,lines:l});toast("บันทึก "+USAGE_KINDS.find(k=>k.id===PK.kind).n+" แล้ว")}})}
 /* นับของแบบส่งให้แอดมินอนุมัติ: ใครก็ส่งได้ (เป็น DAY_CLOSE kind:"count" ไม่มี event type ใหม่) · แอดมินกดอนุมัติ = ADJUST d.countId */
-function dlgCountSubmit(bid){
-  const loc="B:"+bid;const sys={};const L=S.stock[loc]||{};Object.keys(L).forEach(k=>{if(L[k]!==0)sys[k]=L[k]});
-  openPicker({title:"นับของที่เหลือ · "+locName(loc),mode:"count",okText:"ส่งยอดนับให้แอดมิน",sys:sys,only:null,loc:loc,
+function dlgCountSubmit(bid,opt){
+  opt=opt||{};const loc="B:"+bid;const sys={};const L=S.stock[loc]||{};Object.keys(L).forEach(k=>{if(L[k]!==0)sys[k]=L[k]});
+  openPicker({title:(opt.title||"นับของที่เหลือ")+" · "+locName(loc),mode:"count",okText:opt.okText||"ส่งยอดนับให้แอดมิน",sys:sys,only:null,loc:loc,
     head:()=>'<p class="small muted">นับของจริงแล้วใส่ตัวเลข · ตัวที่ตรงกับระบบไม่ต้องแตะ · ส่งแล้วแอดมินกดอนุมัติ สต๊อกถึงจะเปลี่ยน</p>',
     done:()=>{const lines=[];const all=Object.assign({},PK.sys,PK.lines);Object.keys(all).forEach(k=>{const q=Math.max(0,Math.round(all[k]||0));if(q||PK.sys[k])lines.push({sku:k,qty:q})});
       const diff=lines.filter(l=>l.qty!==(PK.sys[l.sku]||0)).length;
-      emit("DAY_CLOSE",{kind:"count",boothId:bid,loc:loc,date:ymd(),lines:lines,diffCount:diff,by:ME&&ME.name||""});
-      toast(diff?"ส่งยอดนับแล้ว · ต่างจากระบบ "+diff+" รายการ รอแอดมินอนุมัติ":"ส่งยอดนับแล้ว · ตรงกับระบบทั้งหมด")}});
+      const d0={kind:"count",boothId:bid,loc:loc,date:ymd(),lines:lines,diffCount:diff,by:ME&&ME.name||""};if(opt.shift){d0.shift=opt.shift;d0.shiftId=opt.shiftId}
+      emit("DAY_CLOSE",d0);
+      toast((opt.shift==="open"?"เปิดกะแล้ว · ":opt.shift==="close"?"ปิดกะแล้ว · ":"")+(diff?"ส่งยอดนับแล้ว · ต่างจากระบบ "+diff+" รายการ รอแอดมินอนุมัติ":"ส่งยอดนับแล้ว · ตรงกับระบบทั้งหมด"));
+      if(opt.after)setTimeout(opt.after,60)}});
+}
+/* ===== กะทำงาน (เปิดกะ/ปิดกะ) · เป็น DAY_CLOSE d.shift:"open"|"close" + d.shiftId (ไม่มี event type ใหม่) · นับของได้ (kind:"count" → รออนุมัติเหมือนนับปกติ) หรือข้าม (kind:"shift") ===== */
+function shiftList(){const m={};(S.shifts||[]).forEach(x=>{const s=m[x.shiftId]=m[x.shiftId]||{id:x.shiftId,boothId:x.boothId,loc:x.loc||("B:"+x.boothId),by:x.by||""};
+  if(x.shift==="open"){s.open=x;s.start=x.ts;if(x.by)s.by=x.by}else{s.close=x;s.end=x.ts;if(!s.by&&x.by)s.by=x.by;if(!s.start)s.start=x.ts}});
+  return Object.values(m).sort((a,b)=>(a.start||"")<(b.start||"")?1:-1)}
+function openShifts(bid){return shiftList().filter(s=>s.boothId===bid&&s.open&&!s.close)}
+function myOpenShift(bid){const me=ME&&ME.name||"";return openShifts(bid).find(s=>(s.by||"")===me)}
+function shiftOrders(s){const end=s.end||"9999";return S.orders.filter(o=>o.boothId===s.boothId&&o.ts>=s.start&&o.ts<=end)}
+function stockAt(ts,loc,noCountAdj){return build(EV.filter(e=>e.ts<=ts&&!(noCountAdj&&e.type==="ADJUST"&&e.d&&e.d.countId))).stock[loc]||{}}
+/* ของต่างระหว่างกะ = ยอดนับตอนปิด − (ยอดนับตอนเปิด + ย้ายเข้า − ขาย − แถม − ย้ายออก ระหว่างกะ) · ถ้าเปิดกะไม่ได้นับ เทียบกับระบบ ณ เวลาปิด */
+function shiftDiff(s){
+  const c=s.close;if(!c||c.kind!=="count")return null;const o=s.open&&s.open.kind==="count"?s.open:null;
+  let base={};
+  if(o){const atC=stockAt(c.ts,c.loc,true),atO=stockAt(o.ts,o.loc,true),oq={};(o.lines||[]).forEach(l=>oq[l.sku]=l.qty);
+    Object.keys(Object.assign({},atC,atO,oq)).forEach(k=>base[k]=(oq[k]||0)+(atC[k]||0)-(atO[k]||0))}
+  else base=stockAt(c.ts,c.loc,false);
+  const cq={};(c.lines||[]).forEach(l=>cq[l.sku]=l.qty);const out=[];
+  Object.keys(Object.assign({},base,cq)).forEach(k=>{const d=(cq[k]||0)-(base[k]||0);if(d)out.push({sku:k,delta:d,n:skuName(k),exp:base[k]||0,cnt:cq[k]||0})});
+  out.sort((a,b)=>a.delta-b.delta);
+  return {lines:out,sum:out.reduce((a,x)=>a+x.delta,0),fromOpen:!!o};
+}
+function dlgShift(bid,phase){
+  const open=phase==="open";const cur=open?null:(myOpenShift(bid)||openShifts(bid)[0]);
+  let info="";
+  if(open){const others=openShifts(bid);if(others.length)info='<p class="small muted">ตอนนี้มีกะที่เปิดอยู่: '+others.map(s=>esc(s.by||"-")+" ตั้งแต่ "+thTime(s.start)).join(", ")+'</p>'}
+  else if(cur){const os=shiftOrders(cur).filter(o=>!o.void);info='<div class="kpi"><div class="l">กะของ '+esc(cur.by||"-")+' · เริ่ม '+thTime(cur.start)+'</div><div class="v num">'+money(os.reduce((a,o)=>a+o.net,0))+'</div><div class="small muted num">'+os.length+' บิล · '+os.reduce((a,o)=>a+o.items,0)+' ชิ้น</div></div>'}
+  openDlg({title:(open?"เปิดกะ":"ปิดกะ")+" · "+locName("B:"+bid),
+    body:'<p>'+(open?'นับของที่บูธก่อนเริ่มขาย ถ้าตอนปิดกะของไม่ตรง จะรู้ว่าหายระหว่างกะนี้ ไม่ใช่ก่อนหน้า':'นับของที่เหลือก่อนเลิกกะ ระบบจะเทียบกับตอนเปิดกะ + ที่ขาย/แถม/ย้ายระหว่างกะ แล้วบอกว่าของต่างกี่ชิ้น')+'</p>'+info,
+    foot:'<button class="btn" data-a="sh-skip" data-v="'+bid+'" data-p="'+phase+'">'+(open?"เปิดกะเลย ไม่นับ":"ปิดกะ ไม่นับ")+'</button><button class="btn primary" style="flex:1" data-a="sh-count" data-v="'+bid+'" data-p="'+phase+'">'+(open?"นับของแล้วเปิดกะ":"นับของแล้วปิดกะ")+'</button>'});
+}
+function shiftIdFor(bid,phase){if(phase==="open")return "SH-"+uid();const cur=myOpenShift(bid)||openShifts(bid)[0];return cur?cur.id:"SH-"+uid()}
+function dlgShiftSummary(id){
+  const s=shiftList().find(x=>x.id===id);if(!s)return;const os=shiftOrders(s);const ok=os.filter(o=>!o.void);
+  const pay=m=>ok.reduce((a,o)=>a+o.payments.filter(p=>p.m===m).reduce((x,p)=>x+p.amt,0),0);
+  const df=shiftDiff(s);const od=s.open&&s.open.kind==="count"?countDiffs(s.open):null;
+  const row=x=>'<div class="li"><span class="grow">'+esc(x.n)+'</span><span class="small muted num">ควรมี '+x.exp+' → นับ '+x.cnt+'</span><b class="num" style="color:'+(x.delta<0?'var(--bad)':'var(--good)')+';min-width:46px;text-align:right">'+(x.delta>0?"+":"")+x.delta+'</b></div>';
+  let b='<p class="small muted">'+esc(s.by||"-")+' · '+esc(locName(s.loc))+' · '+thDate(dayOf(s.start))+' '+thTime(s.start)+(s.end?' – '+thTime(s.end):' · ยังไม่ปิดกะ')+'</p>';
+  b+='<div class="kpis"><div class="kpi"><div class="l">ยอดขายในกะ</div><div class="v num">'+money(ok.reduce((a,o)=>a+o.net,0))+'</div></div><div class="kpi"><div class="l">บิล · ชิ้น</div><div class="v num">'+ok.length+' · '+ok.reduce((a,o)=>a+o.items,0)+'</div></div><div class="kpi"><div class="l">QR/โอน · เงินสด</div><div class="v num" style="font-size:16px">'+money(pay("QR")+pay("TRANSFER"))+' · '+money(pay("CASH"))+'</div></div><div class="kpi"><div class="l">ยกเลิกบิล</div><div class="v num">'+(os.length-ok.length)+'</div></div></div>';
+  if(od)b+='<h3>ตอนเปิดกะ (ก่อนเริ่มขาย)</h3><p class="small">'+(od.length?'ของต่างจากระบบ <b class="num">'+od.reduce((a,x)=>a+x.delta,0)+'</b> ชิ้น ('+od.length+' รายการ) · เกิดก่อนกะนี้':'ตรงกับระบบ')+'</p>';
+  else if(s.open)b+='<p class="small muted">เปิดกะโดยไม่ได้นับของ</p>';
+  if(df){b+='<h3>ระหว่างกะ</h3>'+(df.lines.length?'<p class="small">ของต่างจากที่ควรเหลือ <b class="num" style="color:'+(df.sum<0?'var(--bad)':'inherit')+'">'+(df.sum>0?"+":"")+df.sum+'</b> ชิ้น'+(df.fromOpen?'':' (เทียบกับระบบ เพราะเปิดกะไม่ได้นับ)')+'</p><div class="card flat list">'+df.lines.map(row).join("")+'</div>':'<div class="banner" style="background:var(--accent-soft)">ของตรงทุกรายการ 👍</div>')}
+  else if(s.close)b+='<p class="small muted">ปิดกะโดยไม่ได้นับของ</p>';
+  openDlg({title:"สรุปกะ",wide:true,body:b,foot:'<button class="btn primary block" data-a="dlg-close">ปิด</button>'});
+}
+function shiftNudge(loc){
+  if(MODE!=="sheet"&&!PRACTICE)return "";if(U.ch!=="BOOTH"||loc.indexOf("B:")!==0||U.editOf)return "";
+  const bid=loc.slice(2);if(!S.booths[bid])return "";const mine=myOpenShift(bid);
+  if(mine)return "";
+  return '<div class="banner" style="background:var(--accent-soft);width:100%"><span class="grow">ยังไม่ได้เปิดกะของ <b>'+esc(ME&&ME.name||"เครื่องนี้")+'</b> ที่บูธนี้ · เปิดกะก่อนขาย ยอดและของที่นับจะได้แยกเป็นของกะเรา</span><button class="btn sm primary" data-a="sh-open" data-v="'+bid+'">เปิดกะ</button></div>';
 }
 function pendingCounts(){return (S.counts||[]).filter(c=>!S.countDone[c.id])}
 /* ยอดที่ควรเป็นตอนนี้ = ยอดนับ − ที่ขาย/ใช้/ย้ายออก หลังเวลานับ (+ ย้ายเข้า) → ส่วนต่างกับระบบตอนนี้ */
+/* ยอดนับที่ใหม่กว่าในที่เดียวกันอนุมัติไปแล้ว → ยอดเก่านี้ไม่ต้องปรับ (ยอดใหม่ทับแล้ว) */
+function countSuperseded(c){return (S.counts||[]).some(x=>x.loc===c.loc&&x.ts>c.ts&&S.countDone[x.id]==="approved")}
 function countDiffs(c){
-  const after=EV.filter(e=>e.ts>c.ts&&e.id!==c.id);const delta={};
-  const st=build(EV.filter(e=>e.ts<=c.ts||e.id===c.id));const sysAt=st.stock[c.loc]||{};
+  if(countSuperseded(c))return [];
+  const cAt={};(S.counts||[]).forEach(x=>cAt[x.id]=x);
+  /* ระบบ ณ เวลานับ + ผลอนุมัติของยอดนับที่นับก่อนหน้า (แม้อนุมัติทีหลัง) → อนุมัติหลายยอดต่อกันไม่นับซ้ำ */
+  const st=build(EV.filter(e=>{if(e.id===c.id)return true;const ci=e.type==="ADJUST"&&e.d&&e.d.countId;if(ci){const cc=cAt[ci];return cc?cc.ts<c.ts:e.ts<=c.ts}return e.ts<=c.ts}));const sysAt=st.stock[c.loc]||{};
   const out=[];const seen={};
   c.lines.forEach(l=>{seen[l.sku]=1;const d=l.qty-(sysAt[l.sku]||0);if(d)out.push({sku:l.sku,delta:d,n:skuName(l.sku),sys:sysAt[l.sku]||0,cnt:l.qty})});
   return out;
@@ -2351,7 +2429,7 @@ function dlgCountReview(cid){
   const c=(S.counts||[]).find(x=>x.id===cid);if(!c)return;const ds=countDiffs(c);
   const up=ds.filter(x=>x.delta>0),dn=ds.filter(x=>x.delta<0);
   const row=x=>'<div class="li"><span class="grow">'+esc(x.n)+'</span><span class="small muted num">ระบบ '+x.sys+' → นับ '+x.cnt+'</span><b class="num" style="color:'+(x.delta<0?'var(--bad)':'var(--good)')+';min-width:46px;text-align:right">'+(x.delta>0?"+":"")+x.delta+'</b></div>';
-  openDlg({title:"ยอดนับ · "+locName(c.loc),wide:true,body:'<p class="small muted">ส่งโดย '+esc(c.by||"-")+' · '+esc(thDate(c.date||dayOf(c.ts)))+' '+new Date(c.ts).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})+' · ส่วนต่างคิดจากยอดระบบ ณ เวลาที่นับ (บิลที่ขายหลังนับไม่กระทบ)</p>'+
+  openDlg({title:"ยอดนับ · "+locName(c.loc),wide:true,body:'<p class="small muted">ส่งโดย '+esc(c.by||"-")+' · '+esc(thDate(c.date||dayOf(c.ts)))+' '+new Date(c.ts).toLocaleTimeString("th-TH",{hour:"2-digit",minute:"2-digit"})+' · ส่วนต่างคิดจากยอดระบบ ณ เวลาที่นับ (บิลที่ขายหลังนับไม่กระทบ)</p>'+(countSuperseded(c)?'<div class="banner">มียอดนับที่ใหม่กว่าของที่นี่อนุมัติไปแล้ว ยอดนี้ไม่ต้องปรับสต๊อก กด “รับทราบ” ได้เลย</div>':'')+
     (ds.length?(dn.length?'<h3>น้อยกว่าระบบ '+dn.reduce((a,x)=>a-x.delta,0)+' ชิ้น <span class="small muted">(ขายไม่กดบิล / แถม / หาย)</span></h3><div class="card flat list">'+dn.map(row).join("")+'</div>':'')+(up.length?'<h3>มากกว่าระบบ '+up.reduce((a,x)=>a+x.delta,0)+' ชิ้น <span class="small muted">(เติมของไม่ได้ลง / นับเกิน)</span></h3><div class="card flat list">'+up.map(row).join("")+'</div>':''):'<div class="banner" style="background:var(--accent-soft)">ตรงกับระบบทุกรายการ ✓</div>'),
     foot:'<button class="btn" data-a="cnt-reject" data-v="'+c.id+'">ไม่ใช้ยอดนี้</button><button class="btn primary" style="flex:1" data-a="cnt-approve" data-v="'+c.id+'">'+(ds.length?"อนุมัติ ปรับสต๊อกตามที่นับ":"รับทราบ")+'</button>'});
 }
@@ -2448,8 +2526,9 @@ function vBoothDetail(b){
   let h='<div class="row"><button class="btn sm" data-a="bt-back">← ทุกงาน</button></div><div class="sec-h"><div><h2>'+esc(b.name)+'</h2><div class="small muted">'+thDate(b.start)+(b.end&&b.end!==b.start?" – "+thDate(b.end):"")+'</div></div><span class="pill '+(open?"":"grey")+'">'+(open?"เปิดอยู่":"ปิดแล้ว")+'</span></div>';
   h+='<div class="kpis"><div class="kpi"><div class="l">ยอดขายสุทธิ</div><div class="v num">'+money(s.net)+'</div></div><div class="kpi"><div class="l">เอามา / ขายไป</div><div class="v num">'+s.taken+' / '+s.sold+'</div></div><div class="kpi"><div class="l">ควรเหลือที่บูธ</div><div class="v num">'+s.left+'</div></div><div class="kpi"><div class="l">แถม·เทสเตอร์ / ส่วนต่าง</div><div class="v num">'+s.used+' / '+(s.adj>0?"+":"")+s.adj+'</div></div></div>';
   if(open){
-    h+='<div class="row"><button class="btn primary" data-a="bt-sell" data-v="'+b.id+'">ไปหน้าขาย</button><button class="btn" data-a="bt-prep" data-v="'+b.id+'">'+(s.taken?"เติมของจากบ้าน":"เตรียมของไปบูธ")+'</button>'+(lowAll().length?'<button class="btn" data-a="st-low">ของใกล้หมด '+lowAll().length+'</button>':'')+'<button class="btn" data-a="bt-use" data-v="'+b.id+'">ของแถม / เทสเตอร์</button><button class="btn" data-a="bt-dayclose" data-v="'+b.id+'">ปิดยอดวันนี้</button><button class="btn" data-a="bt-count" data-v="'+b.id+'">นับของที่เหลือ</button>'+(isAdmin()?'<button class="btn" data-a="bt-close-quick" data-v="'+b.id+'">ปิดบูธ ย้ายของกลับบ้าน (ไม่นับ)</button><button class="btn danger" data-a="bt-close" data-v="'+b.id+'">ปิดบูธ + นับของ</button>':'')+'</div>';
+    h+='<div class="row"><button class="btn primary" data-a="bt-sell" data-v="'+b.id+'">ไปหน้าขาย</button><button class="btn" data-a="bt-prep" data-v="'+b.id+'">'+(s.taken?"เติมของจากบ้าน":"เตรียมของไปบูธ")+'</button>'+(lowAll().length?'<button class="btn" data-a="st-low">ของใกล้หมด '+lowAll().length+'</button>':'')+'<button class="btn" data-a="bt-use" data-v="'+b.id+'">ของแถม / เทสเตอร์</button><button class="btn" data-a="bt-dayclose" data-v="'+b.id+'">ปิดยอดวันนี้</button><button class="btn" data-a="bt-count" data-v="'+b.id+'">นับของที่เหลือ</button>'+(myOpenShift(b.id)?'<button class="btn" data-a="sh-close" data-v="'+b.id+'">ปิดกะของฉัน</button>':'<button class="btn" data-a="sh-open" data-v="'+b.id+'">เปิดกะ</button>')+''+(isAdmin()?'<button class="btn" data-a="bt-close-quick" data-v="'+b.id+'">ปิดบูธ ย้ายของกลับบ้าน (ไม่นับ)</button><button class="btn danger" data-a="bt-close" data-v="'+b.id+'">ปิดบูธ + นับของ</button>':'')+'</div>';
   }
+  {const sl=shiftList().filter(x=>x.boothId===b.id).slice(0,12);if(sl.length)h+='<h3>กะทำงาน</h3><div class="card flat list">'+sl.map(x=>{const df=x.close?shiftDiff(x):null;const ok=shiftOrders(x).filter(o=>!o.void);return '<button class="li" style="width:100%;border:0;background:none;text-align:left" data-a="sh-sum" data-v="'+x.id+'"><div class="grow"><div style="font-weight:600">'+esc(x.by||"-")+' <span class="small muted">'+thDate(dayOf(x.start))+' '+thTime(x.start)+(x.end?' – '+thTime(x.end):'')+'</span></div><div class="small muted num">'+ok.length+' บิล · '+money(ok.reduce((a,o)=>a+o.net,0))+'</div></div>'+(!x.end?'<span class="pill">กำลังขาย</span>':df?'<span class="pill '+(df.sum<0?"bad":df.sum>0?"warn":"")+' num">'+(df.sum?((df.sum>0?"+":"")+df.sum+" ชิ้น"):"ของตรง")+'</span>':'<span class="pill grey">ไม่ได้นับ</span>')+'</button>'}).join("")+'</div>'}
   // daily table
   const days={};S.orders.filter(o=>o.boothId===b.id&&!o.void).forEach(o=>{const d=dayOf(o.ts);const x=days[d]||(days[d]={orders:0,items:0,gross:0,disc:0,net:0,pay:{}});x.orders++;x.items+=o.items;x.gross+=o.gross;x.disc+=o.lineDisc+o.billDisc;x.net+=o.net;o.payments.forEach(p=>x.pay[p.m]=(x.pay[p.m]||0)+p.amt)});
   const dk=Object.keys(days).sort();
@@ -2873,7 +2952,16 @@ function vReport(){
   const bySku=group(o=>{const a=[];o.lines.forEach(l=>a.push([l.kind==="bundle"?l.n:(l.sub+" · "+l.n),l.qty]));return a});
   const bySeller=group(o=>[[o.by||"ไม่ระบุ",o.net]]);const bySellerN=group(o=>[[o.by||"ไม่ระบุ",o.items]]);
   const tbl=(title,rows,fmt)=>'<div class="card"><h3>'+title+'</h3><table class="tbl num">'+rows.slice(0,8).map((r,i)=>'<tr><td>'+(i+1)+'. '+esc(r[0])+'</td><td class="r">'+fmt(r[1])+'</td></tr>').join("")+'</table></div>';
-  h+='<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">'+tbl("วิธีชำระเงิน",byPay,money)+tbl("ช่องทางขาย",byCh,money)+tbl("กลิ่นขายดี (ชิ้น)",byScent,int)+tbl("สินค้าขายดี (ชิ้น)",bySku,int)+(byReason.length?tbl("ส่วนลดตามเหตุผล",byReason,money):"")+(ok.some(o=>o.by)?tbl("คนขาย (บาท)",bySeller,money)+tbl("คนขาย (ชิ้น)",bySellerN,int):"")+'</div>';
+  h+='<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">'+tbl("วิธีชำระเงิน",byPay,money)+tbl("ช่องทางขาย",byCh,money)+tbl("กลิ่นขายดี (ชิ้น)",byScent,int)+tbl("สินค้าขายดี (ชิ้น)",bySku,int)+(byReason.length?tbl("ส่วนลดตามเหตุผล",byReason,money):"")+'</div>';
+  /* แยกตามพนักงาน + กะทำงาน */
+  {const P={};const pp=k=>P[k]=P[k]||{n:0,items:0,net:0,disc:0,voids:0,shifts:0,diff:0,counted:0};
+    os.forEach(o=>{const x=pp(o.by||"ไม่ระบุ");if(o.void){x.voids++;return}x.n++;x.items+=o.items;x.net+=o.net;x.disc+=o.lineDisc+o.billDisc});
+    const sl=shiftList().filter(x=>{const d=dayOf(x.start);return d>=r.from&&d<=r.to&&(!U.repBooth||x.boothId===U.repBooth)});
+    sl.forEach(x=>{const p=pp(x.by||"ไม่ระบุ");p.shifts++;const df=x.close?shiftDiff(x):null;if(df){p.counted++;p.diff+=df.sum}});
+    const ks=Object.keys(P).sort((a,b)=>P[b].net-P[a].net);
+    if(ks.length&&(ks.length>1||ks[0]!=="ไม่ระบุ"||sl.length))h+='<div class="card" style="overflow-x:auto"><h3>แยกตามพนักงาน</h3><table class="tbl num"><tr><th style="text-align:left">คน</th><th class="r">บิล</th><th class="r">ชิ้น</th><th class="r">ส่วนลด</th><th class="r">ยกเลิก</th><th class="r">กะ</th><th class="r">ของต่าง (กะที่นับ)</th><th class="r">ยอดสุทธิ</th></tr>'+
+      ks.map(k=>{const x=P[k];return '<tr><td>'+esc(k)+'</td><td class="r">'+x.n+'</td><td class="r">'+x.items+'</td><td class="r">'+money(x.disc)+'</td><td class="r"'+(x.voids?' style="color:var(--warn)"':'')+'>'+x.voids+'</td><td class="r">'+x.shifts+'</td><td class="r"'+(x.diff<0?' style="color:var(--bad)"':'')+'>'+(x.counted?(x.diff>0?"+":"")+x.diff:"–")+'</td><td class="r"><b>'+money(x.net)+'</b></td></tr>'}).join("")+'</table><p class="small muted">ของต่าง = ยอดนับตอนปิดกะ − ที่ควรเหลือ (ยอดนับตอนเปิดกะ ± ที่ขาย/แถม/ย้ายระหว่างกะ) · ติดลบ = ของหาย/ขายไม่ลงบิล</p></div>';
+    if(sl.length)h+='<h3>กะทำงาน</h3><div class="card flat list">'+sl.map(x=>{const df=x.close?shiftDiff(x):null;const so=shiftOrders(x).filter(o=>!o.void);return '<button class="li" style="width:100%;border:0;background:none;text-align:left" data-a="sh-sum" data-v="'+x.id+'"><div class="grow"><div style="font-weight:600">'+esc(x.by||"-")+' · '+esc(locName(x.loc))+'</div><div class="small muted num">'+thDate(dayOf(x.start))+' '+thTime(x.start)+(x.end?' – '+thTime(x.end):' · กำลังขาย')+' · '+so.length+' บิล · '+money(so.reduce((a,o)=>a+o.net,0))+'</div></div>'+(!x.end?'<span class="pill">เปิดอยู่</span>':df?'<span class="pill '+(df.sum<0?"bad":df.sum>0?"warn":"")+' num">'+(df.sum?((df.sum>0?"+":"")+df.sum+" ชิ้น"):"ของตรง")+'</span>':'<span class="pill grey">ไม่ได้นับ</span>')+'</button>'}).join("")+'</div>';}
   /* แยกยอดตามบูธ/ช่องทาง × วิธีจ่าย (ใช้ QR ร้านเดียวกัน → รวมคอลัมน์ QR ทุกแถวต้องเท่ายอดใน K SHOP) */
   if(!U.repBooth){const rows={},PM=["CASH","QR","TRANSFER","CARD","OTHER"];
     ok.forEach(o=>{const k=o.boothId&&S.booths[o.boothId]?"บูธ "+S.booths[o.boothId].name:chName(o.channel);const r=rows[k]=rows[k]||{n:0,net:0,p:{}};r.n++;r.net+=o.net;o.payments.forEach(p=>{const m=PM.indexOf(p.m)>=0?p.m:"OTHER";r.p[m]=(r.p[m]||0)+p.amt})});
@@ -2888,6 +2976,7 @@ function vReport(){
 }
 function voidWithAdmin(oid,reason,pin){
   const e={id:uid(),ts:new Date().toISOString(),dev:deviceCode(),type:"VOID",d:{orderId:oid,reason:reason}};
+  if(PRACTICE){e.d.practice=true;EV.push(e);rebuild();closeDlg();render();toast("ยกเลิกบิลแล้ว (โหมดฝึก)");return}
   if(!pin)return toast("ใส่ PIN แอดมินก่อน");
   toast("กำลังขออนุมัติ…");
   GSR().withSuccessHandler(res=>{
@@ -2925,6 +3014,7 @@ function loadUsers(){
   }).withFailureHandler(()=>{USERS={list:[],err:"ต้องต่อเน็ตเพื่อจัดการผู้ใช้"};render()}).usersGet({pin:LS.get(K.pin,"")});
 }
 function saveUsers(){
+  if(PRACTICE)return toast("ออกจากโหมดฝึกก่อนถึงจะแก้รายชื่อได้");
   const list=USERS.list.map(u=>({name:(u.name||"").trim(),pin:(u.pin||"").trim(),role:u.role==="admin"?"admin":"staff",active:u.active!==false}));
   toast("กำลังบันทึก…");
   GSR().withSuccessHandler(res=>{
@@ -2934,7 +3024,7 @@ function saveUsers(){
 }
 function dlgMe(){
   openDlg({title:"ผู้ใช้เครื่องนี้",body:'<div class="kpi"><div class="l">ตอนนี้ใช้เป็น</div><div class="v" style="font-size:20px">'+esc(ME&&ME.name||"PIN ร้าน")+'</div><div class="small muted">'+(ME&&ME.role==="admin"?"แอดมิน · ทำได้ทุกอย่าง":"พนักงาน · ขาย ย้ายของ ของแถม ปิดยอดวัน")+'</div></div><p class="small muted">เครื่องที่ใช้ร่วมกัน เช่น iPad ร้าน กด "เปลี่ยนผู้ใช้" แล้วใส่ PIN ของคนที่จะขายต่อ บิลถัดไปจะเป็นชื่อคนนั้น'+(PEND.length?'<br><b>ยังมี '+PEND.length+' รายการรอส่ง</b> ต้องส่งให้เสร็จก่อนเปลี่ยนคน':'')+'</p>',
-    foot:'<button class="btn" data-a="theme-open">🎨 หน้าตาแอป</button><button class="btn primary" style="flex:1" data-a="me-switch">เปลี่ยนผู้ใช้</button>'});
+    foot:'<button class="btn" data-a="theme-open">🎨 หน้าตาแอป</button>'+(MODE==="sheet"?'<button class="btn" data-a="'+(PRACTICE?"pr-exit":"pr-enter")+'">'+(PRACTICE?"ออกจากโหมดฝึก":"🎓 โหมดฝึก")+'</button>':'')+'<button class="btn primary" style="flex:1" data-a="me-switch">เปลี่ยนผู้ใช้</button>'});
 }
 
 /* ================= Settings ================= */
@@ -3087,6 +3177,11 @@ const A={
   "bt-use":el=>{U.stockLoc="B:"+el.dataset.v;dlgUsage()},
   "bt-dayclose":el=>dlgDayClose(el.dataset.v),
   "bt-count":el=>dlgCountSubmit(el.dataset.v),
+  "sh-open":el=>dlgShift(el.dataset.v,"open"),
+  "sh-close":el=>dlgShift(el.dataset.v,"close"),
+  "sh-sum":el=>dlgShiftSummary(el.dataset.v),
+  "sh-skip":el=>{const bid=el.dataset.v,ph=el.dataset.p,id=shiftIdFor(bid,ph);emit("DAY_CLOSE",{kind:"shift",shift:ph,shiftId:id,boothId:bid,loc:"B:"+bid,date:ymd(),by:ME&&ME.name||""});closeDlg();render();toast(ph==="open"?"เปิดกะแล้ว":"ปิดกะแล้ว");if(ph==="close")setTimeout(()=>dlgShiftSummary(id),60)},
+  "sh-count":el=>{const bid=el.dataset.v,ph=el.dataset.p,id=shiftIdFor(bid,ph);closeDlg();dlgCountSubmit(bid,{shift:ph,shiftId:id,title:ph==="open"?"เปิดกะ · นับของก่อนขาย":"ปิดกะ · นับของที่เหลือ",okText:ph==="open"?"บันทึกยอดนับ + เปิดกะ":"บันทึกยอดนับ + ปิดกะ",after:ph==="close"?()=>{render();dlgShiftSummary(id)}:()=>render()})},
   "cnt-open":el=>dlgCountReview(el.dataset.v),
   "cnt-approve":el=>{const c=S.counts.find(x=>x.id===el.dataset.v);if(!c)return;const ds=countDiffs(c);
     emit("ADJUST",{loc:c.loc,reason:"นับสต๊อก",note:"ยอดนับจาก "+(c.by||"-")+" "+(c.date||""),countId:c.id,countResult:"approved",lines:ds.map(x=>({sku:x.sku,delta:x.delta,n:x.n}))});closeDlg();render();toast(ds.length?"ปรับสต๊อก "+ds.length+" รายการแล้ว":"รับทราบแล้ว")},
@@ -3107,9 +3202,11 @@ const A={
   "set-tab":el=>{U.tab="settings";U.setTab=el.dataset.v;if(el.dataset.v==="users")USERS=null;render()},
   "me":()=>dlgMe(),
   "theme-open":()=>dlgTheme(),
+  "pr-enter":()=>practiceEnter(),
+  "pr-exit":()=>practiceExit(),
   "pal-set":el=>themeSet("pal",el.dataset.v),
   "mode-set":el=>themeSet("mode",el.dataset.v),
-  "me-switch":()=>{if(PEND.length){syncNow();return toast("ส่งรายการที่ค้างให้เสร็จก่อน (ต่อเน็ต) แล้วกดอีกครั้ง")}LS.set(K.pin,"");ME=null;LS.set(K.me,null);closeDlg();render();askPin()},
+  "me-switch":()=>{if(PRACTICE)practiceExit();if(PEND.length){syncNow();return toast("ส่งรายการที่ค้างให้เสร็จก่อน (ต่อเน็ต) แล้วกดอีกครั้ง")}LS.set(K.pin,"");ME=null;LS.set(K.me,null);closeDlg();render();askPin()},
   "us-reload":()=>{USERS=null;render()},
   "us-add":()=>{USERS.list.push({name:"",pin:"",role:"staff",active:true});USERS.dirty=true;render()},
   "us-role":el=>{USERS.list[+el.dataset.v].role=el.dataset.r;USERS.dirty=true;render()},
