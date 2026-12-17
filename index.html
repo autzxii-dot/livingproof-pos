@@ -103,6 +103,7 @@ h2{font-size:20px} h3{font-size:16px}
 .li .grow{flex:1;min-width:0}
 .pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;background:var(--accent-soft);color:var(--accent)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.grey{background:var(--bg);color:var(--muted)}
+.memrow{display:flex;gap:8px;align-items:center;margin:0 0 10px}.memchip{flex:1;display:flex;gap:10px;align-items:center;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:14px;padding:8px 12px;min-height:52px;color:inherit;font:inherit;cursor:pointer}.memdot{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.memadd{margin:0 0 10px;border-style:dashed}
 .banner.practice{background:#fff4d6;border:2px dashed #c99a2e}
 html[data-practice] body{box-shadow:inset 0 4px 0 #c99a2e}
 .banner{border-radius:12px;padding:12px 14px;background:var(--warn-soft);color:var(--ink);font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -2010,13 +2011,13 @@ function practiceEnter(){
   if(PRACTICE)return;
   if(syncing||PEND.length){syncNow();return toast("รอส่งรายการที่ค้างให้เสร็จก่อน (ต่อเน็ต) แล้วกดอีกครั้ง")}
   clearTimeout(syncTimer);
-  PRACTICE={ev:EV,pend:PEND,cart:U.cart};EV=EV.slice();PEND=[];U.cart=[];U.bill=null;U.editOf=null;
+  PRACTICE={ev:EV,pend:PEND,cart:U.cart,mem:U.mem};EV=EV.slice();PEND=[];U.cart=[];U.mem=null;U.bill=null;U.editOf=null;
   document.documentElement.setAttribute("data-practice","1");closeDlg();rebuild();render();
   toast("เข้าโหมดฝึกแล้ว · ลองกดได้เต็มที่ ไม่บันทึกจริง");
 }
 function practiceExit(){
   if(!PRACTICE)return;
-  EV=PRACTICE.ev;PEND=PRACTICE.pend;U.cart=PRACTICE.cart||[];U.bill=null;U.editOf=null;PRACTICE=null;
+  EV=PRACTICE.ev;PEND=PRACTICE.pend;U.cart=PRACTICE.cart||[];U.mem=PRACTICE.mem||null;U.bill=null;U.editOf=null;PRACTICE=null;
   document.documentElement.removeAttribute("data-practice");try{closeDlg()}catch(e){}rebuild();render();syncNow();
   toast("ออกจากโหมดฝึกแล้ว · กลับมาใช้ข้อมูลจริง");
 }
@@ -2123,9 +2124,9 @@ function posSearch(loc){
   return '<div class="card flat list">'+rows.slice(0,60).map(r=>{const sku=skuOf(r[0].id,r[1].id),q=qty(loc,sku);return '<div class="li"><span class="sw" style="background:'+r[1].c+'"></span><div class="grow"><div style="font-weight:600">'+esc(r[1].n)+'</div><div class="small muted">'+esc(r[0].n)+' · คงเหลือ <span class="num">'+q+'</span></div></div><button class="btn sm primary" data-a="pos-add" data-v="'+sku+'">+ เพิ่ม</button></div>'}).join("")+'</div>';
 }
 function cartHtml(){
-  if(!U.cart.length)return '<div class="empty"><span class="lpmark" style="width:44px;height:44px;margin:0 auto 8px;display:block">'+LP_LOGO+'</span>ตะกร้าว่าง<br><span class="small">แตะสินค้า หรือปุ่ม “ขายบ่อย” เพื่อเพิ่ม · ปัดซ้ายที่รายการเพื่อลบ</span></div>';
+  if(!U.cart.length)return memCartRow()+'<div class="empty"><span class="lpmark" style="width:44px;height:44px;margin:0 auto 8px;display:block">'+LP_LOGO+'</span>ตะกร้าว่าง<br><span class="small">แตะสินค้า หรือปุ่ม “ขายบ่อย” เพื่อเพิ่ม · ปัดซ้ายที่รายการเพื่อลบ</span></div>';
   const t=cartTotals();
-  let h='<div class="cart"><div class="sec-h"><h3>ตะกร้า · '+esc(chName(U.ch))+'</h3><button class="btn sm" data-a="cart-clear">ล้าง</button></div><div>';
+  let h='<div class="cart"><div class="sec-h"><h3>ตะกร้า · '+esc(chName(U.ch))+'</h3><button class="btn sm" data-a="cart-clear">ล้าง</button></div>'+memCartRow()+'<div>';
   U.cart.forEach((l,i)=>{
     h+='<div class="cline" data-i="'+i+'"><div><div class="nm">'+esc(l.n)+'</div><div class="sub">'+esc(l.sub||"")+(l.price!==l.base?' · <s>'+money(l.base)+'</s> '+money(l.price):' · '+money(l.price))+'</div></div><div class="amt num">'+money(l.price*l.qty)+'</div><div class="ctl"><div class="stepper"><button data-a="cl-dec" data-v="'+i+'" aria-label="ลด">−</button><input class="num" value="'+l.qty+'" inputmode="numeric" data-i="cl-qty" data-v="'+i+'" aria-label="จำนวน"><button data-a="cl-inc" data-v="'+i+'" aria-label="เพิ่ม">+</button></div><button class="btn sm" data-a="cl-price" data-v="'+i+'">ราคา/ลด</button></div></div>';
   });
@@ -2215,42 +2216,54 @@ function maskPhone(p){return p?p.slice(0,3)+"-xxx-"+p.slice(-4):""}
 function memberSpend(ph,extra){const y=String(new Date().getFullYear());let s=0;S.orders.forEach(o=>{if(!o.void&&o.cust&&o.cust.ph===ph&&String(new Date(o.ts).getFullYear())===y)s+=o.net||0});return s+(extra||0)}
 function tierOf(sp){let cur=TIERS[0],next=null;for(const t of TIERS){if(sp>=t.min)cur=t;else{next=t;break}}return {cur,next,need:next?Math.max(0,next.min-sp):0}}
 function memLine(ph,extra){const sp=memberSpend(ph,extra),t=tierOf(sp);return {sp,t,txt:t.cur.n+" · สะสมปีนี้ "+money(sp)+(t.next?" · อีก "+money(t.need)+" เป็น "+t.next.n+(t.next.gift?" (ได้ "+t.next.gift+")":""):" · ระดับสูงสุด")}}
-function memBlock(){
-  const p=DLG.pay,m=p.mem||{};
-  if(m.ph){const c=MEMC[m.ph]||{};const L=memLine(m.ph,p.net);
-    return '<div class="banner" style="background:var(--accent-soft);align-items:flex-start"><span class="grow"><b>สมาชิก '+esc(c.nick||"")+'</b> <span class="small muted num">'+maskPhone(m.ph)+'</span><div class="small">รวมบิลนี้: '+esc(L.txt)+'</div>'+(m.offline?'<div class="small muted">ออฟไลน์ · ยังไม่ได้เช็คชื่อ ยอดจะเข้าเมื่อซิงก์</div>':'')+'</span><button class="btn sm" data-a="mem-clear">เอาออก</button></div>';}
-  if(!m.open)return '<button class="btn block" data-a="mem-open" style="margin-bottom:8px">+ เบอร์สมาชิก (สะสมยอด)</button>';
-  let h='<div class="card flat" style="padding:12px;margin-bottom:8px"><label class="field" for="memPh">เบอร์โทรลูกค้า<input id="memPh" class="num" inputmode="tel" autocomplete="off" placeholder="08xxxxxxxx" value="'+esc(m.q||"")+'" data-i="mem-q"></label>';
+/* สมาชิกผูกกับตะกร้า (U.mem) · เพิ่มจากหัวตะกร้า · หน้าชำระเงินแสดงอย่างเดียว */
+function memCartRow(){
+  if(U.mem&&U.mem.ph){const c=MEMC[U.mem.ph]||{};const L=memLine(U.mem.ph,U.cart.length?cartTotals().net:0);
+    return '<div class="memrow"><button class="memchip" data-a="mem-dlg"><span class="memdot">'+esc(L.t.cur.n.charAt(0))+'</span><span class="grow" style="text-align:left"><b>'+esc(c.nick||maskPhone(U.mem.ph))+'</b> · '+esc(L.t.cur.n)+'<span class="small muted" style="display:block">สะสม '+money(memberSpend(U.mem.ph))+(L.t.next?' · อีก '+money(Math.max(0,L.t.next.min-memberSpend(U.mem.ph)))+' เป็น '+esc(L.t.next.n):'')+'</span></span></button><button class="btn sm" data-a="mem-detach" aria-label="เอาสมาชิกออกจากบิลนี้">×</button></div>';}
+  return '<button class="btn block memadd" data-a="mem-dlg">+ สมาชิก (ใส่เบอร์ลูกค้า สะสมยอด)</button>';
+}
+function memPayInfo(){
+  if(!(U.mem&&U.mem.ph))return '<div style="text-align:right;margin:-4px 0 6px"><button class="btn sm" data-a="mem-dlg-pay">+ สมาชิก (สะสมยอด)</button></div>';const c=MEMC[U.mem.ph]||{};const L=memLine(U.mem.ph,DLG.pay.net);
+  return '<div class="banner" style="background:var(--accent-soft)"><span class="grow"><b>สมาชิก '+esc(c.nick||"")+'</b> <span class="small muted num">'+maskPhone(U.mem.ph)+'</span><div class="small">รวมบิลนี้: '+esc(L.txt)+'</div></span></div>';
+}
+function dlgMember(back){
+  openDlg({title:"สมาชิก",mm:{q:"",back:back||""},body:memForm,foot:()=>""});
+  setTimeout(()=>{const x=$("#memPh");if(x)x.focus()},60);
+}
+function memForm(){
+  const m=DLG.mm;
+  let h='<label class="field" for="memPh">เบอร์โทรลูกค้า<input id="memPh" class="num" inputmode="tel" autocomplete="off" placeholder="08xxxxxxxx" value="'+esc(m.q||"")+'" data-i="mem-q"></label>';
   if(m.err)h+='<p class="small" style="color:var(--bad);margin:4px 0">'+esc(m.err)+'</p>';
   if(m.join){
     h+='<p class="small" style="margin:6px 0">ยังไม่เป็นสมาชิก · สมัครให้ลูกค้าตอนนี้</p><label class="field" for="memNick">ชื่อเล่น<input id="memNick" value="'+esc(m.nick||"")+'" data-i="mem-nick"></label><label class="field" for="memIg">IG (ถ้ามี)<input id="memIg" autocapitalize="off" value="'+esc(m.ig||"")+'" data-i="mem-ig"></label>'+
       '<label class="field" for="memBm">เดือนเกิด (ถ้าอยากได้ของขวัญวันเกิด)<select id="memBm" data-i="mem-bm"><option value="">ไม่ระบุ</option>'+["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."].map((n,i)=>'<option value="'+(i+1)+'" '+(String(m.bm)===String(i+1)?"selected":"")+'>'+n+'</option>').join("")+'</select></label>'+
       '<label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;margin:8px 0"><input type="checkbox" data-i="mem-consent" '+(m.consent?"checked":"")+' style="width:22px;height:22px;flex:none"><span>ลูกค้ายินยอมให้ Living Proof เก็บชื่อเล่น เบอร์ IG และประวัติการซื้อ เพื่อสะสมยอด มอบสิทธิพิเศษ และแจ้งข่าวสาร · ขอดู แก้ หรือลบข้อมูลได้ทาง IG @livingproof.official</span></label>'+
-      '<div class="row"><button class="btn" data-a="mem-cancel">ยกเลิก</button><button class="btn primary" style="flex:1" data-a="mem-join">สมัครสมาชิก</button></div>';
-  }else h+='<div class="row"><button class="btn" data-a="mem-cancel">ยกเลิก</button><button class="btn primary" style="flex:1" data-a="mem-find">'+(m.busy?"กำลังค้น…":"ค้นหา")+'</button></div>';
-  return h+'</div>';
+      '<div class="row"><button class="btn" data-a="dlg-close">ยกเลิก</button><button class="btn primary" style="flex:1" data-a="mem-join">'+(m.busy?"กำลังสมัคร…":"สมัครสมาชิก")+'</button></div>';
+  }else h+='<div class="row"><button class="btn" data-a="dlg-close">ยกเลิก</button><button class="btn primary" style="flex:1" data-a="mem-find">'+(m.busy?"กำลังค้น…":"ค้นหา")+'</button></div>';
+  return h;
 }
+function memAttach(ph,msg){const back=DLG&&DLG.mm&&DLG.mm.back;U.mem={ph};closeDlg();render();toast(msg||"ผูกสมาชิกกับบิลนี้แล้ว");if(back==="pay")payDlg()}
 function memFind(){
-  const p=DLG.pay,m=p.mem;const ph=normPhone(m.q);if(!ph){m.err="เบอร์ไม่ถูกต้อง (10 หลัก ขึ้นต้น 0)";return drawDlg()}
+  const d=DLG,m=d.mm;const ph=normPhone(m.q);if(!ph){m.err="เบอร์ไม่ถูกต้อง (10 หลัก ขึ้นต้น 0)";return drawDlg()}
   m.err="";
-  if(MEMC[ph]){p.mem={ph};return drawDlg()}
-  if(MODE!=="sheet"||PRACTICE){p.mem={ph,offline:true};return drawDlg()}
+  if(MEMC[ph])return memAttach(ph);
+  if(MODE!=="sheet"||PRACTICE)return memAttach(ph,"ผูกเบอร์แล้ว (ออฟไลน์/โหมดฝึก)");
   m.busy=true;drawDlg();
-  GSR().withSuccessHandler(r=>{if(!DLG||DLG.pay!==p)return;m.busy=false;
-    if(r&&r.found){MEMC[ph]={nick:r.nick,token:r.token};p.mem={ph}}
-    else if(r&&r.found===false){m.join=true;m.q=ph}
-    else if(r&&r.error==="LOCKED"){p.mem={ph,offline:true}}
-    else m.err="ค้นไม่ได้ ("+esc(r&&r.error||"?")+")";drawDlg()})
-   .withFailureHandler(()=>{if(!DLG||DLG.pay!==p)return;p.mem={ph,offline:true};drawDlg()}).memberLookup({pin:LS.get(K.pin,""),ph});
+  GSR().withSuccessHandler(r=>{if(DLG!==d)return;m.busy=false;
+    if(r&&r.found){MEMC[ph]={nick:r.nick,token:r.token};memAttach(ph)}
+    else if(r&&r.found===false){m.join=true;m.q=ph;drawDlg()}
+    else if(r&&r.error==="LOCKED")memAttach(ph,"ผูกเบอร์แล้ว · ยังเช็คชื่อไม่ได้");
+    else{m.err="ค้นไม่ได้ ("+(r&&r.error||"?")+")";drawDlg()}})
+   .withFailureHandler(()=>{if(DLG!==d)return;memAttach(ph,"ออฟไลน์ · ผูกเบอร์ไว้ ยอดจะเข้าเมื่อซิงก์")}).memberLookup({pin:LS.get(K.pin,""),ph});
 }
 function memJoin(){
-  const p=DLG.pay,m=p.mem;const ph=normPhone(m.q);
+  const d=DLG,m=d.mm;const ph=normPhone(m.q);
   if(!ph){m.err="เบอร์ไม่ถูกต้อง";return drawDlg()}if(!String(m.nick||"").trim()){m.err="ใส่ชื่อเล่นลูกค้า";return drawDlg()}if(!m.consent){m.err="ต้องให้ลูกค้ายินยอมก่อน (ติ๊กช่องยินยอม)";return drawDlg()}
   m.busy=true;m.err="";drawDlg();
-  GSR().withSuccessHandler(r=>{if(!DLG||DLG.pay!==p)return;m.busy=false;
-    if(r&&r.ok){MEMC[ph]={nick:r.nick,token:r.token,fresh:!r.existed};p.mem={ph};toast(r.existed?"เบอร์นี้เป็นสมาชิกอยู่แล้ว":"สมัครสมาชิกแล้ว")}
-    else m.err="สมัครไม่ได้ ("+esc(r&&r.error||"?")+")";drawDlg()})
-   .withFailureHandler(()=>{if(!DLG||DLG.pay!==p)return;m.busy=false;m.err="ต่อเน็ตไม่ได้ · ใส่เบอร์แล้วกดค้นหาเพื่อผูกบิลไว้ก่อน สมัครทีหลังได้";m.join=false;drawDlg()})
+  GSR().withSuccessHandler(r=>{if(DLG!==d)return;m.busy=false;
+    if(r&&r.ok){MEMC[ph]={nick:r.nick,token:r.token,fresh:!r.existed};memAttach(ph,r.existed?"เบอร์นี้เป็นสมาชิกอยู่แล้ว":"สมัครสมาชิกแล้ว")}
+    else{m.err="สมัครไม่ได้ ("+(r&&r.error||"?")+")";drawDlg()}})
+   .withFailureHandler(()=>{if(DLG!==d)return;m.busy=false;m.err="ต่อเน็ตไม่ได้ · กดค้นหาเพื่อผูกเบอร์ไว้ก่อน สมัครทีหลังได้";m.join=false;drawDlg()})
    .memberJoin({pin:LS.get(K.pin,""),ph,nick:m.nick,ig:m.ig||"",bm:m.bm||"",consent:true});
 }
 function memDoneHtml(order,prevSp){
@@ -2262,12 +2275,12 @@ function memDoneHtml(order,prevSp){
 }
 function payDlg(){
   const t=cartTotals();
-  openDlg({title:"ชำระเงิน",pay:{net:t.net,list:[],m:"QR",amt:"",given:"",mem:U.editOf&&U.editOf.cust?{ph:U.editOf.cust.ph}:{}},body:payBody,foot:payFoot});
+  openDlg({title:"ชำระเงิน",pay:{net:t.net,list:[],m:"QR",amt:"",given:""},body:payBody,foot:payFoot});
 }
 function payRemain(){const p=DLG.pay;return Math.round((p.net-p.list.reduce((a,x)=>a+x.amt,0))*100)/100}
 function payBody(){
   const p=DLG.pay,rem=payRemain();
-  let h=memBlock()+'<div class="tot num"><span>ยอดสุทธิ</span><span class="big">'+money(p.net)+'</span>';
+  let h=memPayInfo()+'<div class="tot num"><span>ยอดสุทธิ</span><span class="big">'+money(p.net)+'</span>';
   p.list.forEach((x,i)=>{h+='<span>'+esc(payName(x.m))+' <button class="btn sm" data-a="pay-rm" data-v="'+i+'">ลบ</button></span><span>'+money(x.amt)+'</span>'});
   if(p.list.length)h+='<span>คงเหลือ</span><span style="font-weight:700">'+money(rem)+'</span>';
   h+='</div>';
@@ -2300,7 +2313,7 @@ function nextOrderNo(){
 function startEditBill(oid){
   const o=S.orders.find(x=>x.orderId===oid);if(!o||o.void)return;
   if(U.cart.length&&!U.editOf)return toast("ตะกร้ายังมีของอยู่ ล้างตะกร้าก่อนแก้ไขบิล");
-  U.editOf={orderId:o.orderId,no:o.no,ts:o.ts,loc:o.loc||"HOME",prevLoc:U.loc,prevCh:U.ch,cust:o.cust||null};
+  U.editOf={orderId:o.orderId,no:o.no,ts:o.ts,loc:o.loc||"HOME",prevLoc:U.loc,prevCh:U.ch,cust:o.cust||null};U.mem=o.cust?{ph:o.cust.ph}:null;
   U.ch=o.channel||"BOOTH";U.loc=o.loc||"HOME";
   U.cart=o.lines.map(l=>({kind:l.kind,sku:l.sku||"",bundleId:l.bundleId||"",n:l.n,sub:l.sub||"",base:l.base,price:l.price,qty:l.qty,comps:(l.comps||[]).map(c=>Object.assign({},c))}));
   U.bill=o.billDisc?{type:"amt",value:o.billDisc,reason:o.discReason||DISC_REASONS[0]}:null;
@@ -2316,7 +2329,7 @@ function finishSale(){
     lines:U.cart.map(l=>({kind:l.kind,sku:l.sku||"",bundleId:l.bundleId||"",n:l.n,sub:l.sub||"",base:l.base,price:l.price,qty:l.qty,comps:l.comps})),
     gross:t.gross,lineDisc:t.lineDisc,billDisc:t.billDisc,discReason:U.bill&&U.bill.value?U.bill.reason:"",net:t.net,items:t.items,
     payments:p.list.map(x=>({m:x.m,amt:x.amt})),cashGiven:given,change:Math.max(0,given-cashIn)};
-  if(p.mem&&p.mem.ph)order.cust={ph:p.mem.ph};
+  if(U.mem&&U.mem.ph)order.cust={ph:U.mem.ph};
   const prevSp=order.cust?memberSpend(order.cust.ph)-(U.editOf&&U.editOf.cust&&U.editOf.cust.ph===order.cust.ph?(S.orders.find(x=>x.orderId===U.editOf.orderId)||{}).net||0:0):0;
   if(U.editOf){const ed=U.editOf;
     emit("VOID",{orderId:ed.orderId,reason:"แก้ไขบิล → "+order.no});
@@ -2324,7 +2337,7 @@ function finishSale(){
     endEdit();
   }else emit("SALE",order);
   const ch=order.change;
-  U.cart=[];U.bill=null;closeDlg();render();
+  U.cart=[];U.bill=null;U.mem=null;closeDlg();render();
   openDlg({title:"ขายสำเร็จ",body:'<div class="done-wrap"><div class="done-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><div class="muted">บิล '+esc(order.no)+'</div><div class="num" style="font-size:34px;font-weight:700">'+(order.net>0?money(order.net):int(order.items)+' ชิ้น')+'</div>'+(ch>0?'<div class="kpi" style="margin-top:8px"><div class="l">เงินทอน</div><div class="v num">'+money(ch)+'</div></div>':"")+'<div class="small muted">'+order.payments.map(x=>esc(payName(x.m))+" "+money(x.amt)).join(" + ")+'</div>'+memDoneHtml(order,prevSp)+'<div class="igcard"><div class="qr">'+IG_QR+'</div><div><b>ขอบคุณที่อุดหนุนค่ะ</b><div class="small muted">ให้ลูกค้าสแกนติดตาม IG ร้าน<br>@livingproof.official</div></div></div></div>',foot:'<button class="btn" data-a="void-open" data-v="'+order.orderId+'">ยกเลิกบิลนี้</button><button class="btn primary" style="flex:1" data-a="dlg-close">ขายต่อ</button>'});
 }
 
@@ -3160,7 +3173,7 @@ const A={
   "askpr-zero":el=>{closeDlg();addSkuToCart(el.dataset.v,0)},
   "askpr-ok":el=>{const v=num($("#askPr").value);if(!v)return toast("ใส่ราคาก่อน");closeDlg();addSkuToCart(el.dataset.v,v)},
   "cart-open":()=>openDlg({title:"ตะกร้า",body:cartHtml}),
-  "cart-clear":()=>{const keep=U.cart.slice(),kb=U.bill,ed=U.editOf;U.cart=[];U.bill=null;endEdit();if(DLG)closeDlg();render();if(keep.length&&!ed)toastUndo("ล้างตะกร้าแล้ว",()=>{U.cart=keep;U.bill=kb;render()})},
+  "cart-clear":()=>{const keep=U.cart.slice(),kb=U.bill,ed=U.editOf,km=U.mem;U.cart=[];U.bill=null;U.mem=null;endEdit();if(DLG)closeDlg();render();if(keep.length&&!ed)toastUndo("ล้างตะกร้าแล้ว",()=>{U.cart=keep;U.bill=kb;U.mem=km;render()})},
   "undo":()=>{const f=UNDO;UNDO=null;$("#toast").innerHTML="";if(f)f()},
   "bill-edit":el=>startEditBill(el.dataset.v),
   "rep-line":()=>dlgLineSummary(),
@@ -3175,7 +3188,7 @@ const A={
     const home=S.stock.HOME||{};const short=Object.keys(r.lines).filter(k=>(home[k]||0)<r.lines[k]).length;drawDlg();
     toast("ใส่จำนวนตามยอดขายเฉลี่ย "+r.days+" วันขาย × "+d+" วัน"+(short?" · บ้านมีไม่พอ "+short+" รายการ":""))},
   "pk-fill":()=>{const v=num(($("#pkFill")||{}).value);const sc=PK.only?cfg().scents.filter(s=>PK.only[skuOf(PK.type,s.id)]):scentsFor(typeById(PK.type));sc.forEach(s=>PK.lines[skuOf(PK.type,s.id)]=Math.max(0,Math.round(v)));drawDlg()},
-  "edit-cancel":()=>{U.cart=[];U.bill=null;endEdit();render();toast("ยกเลิกการแก้ไข บิลเดิมไม่เปลี่ยน")},
+  "edit-cancel":()=>{U.cart=[];U.bill=null;U.mem=null;endEdit();render();toast("ยกเลิกการแก้ไข บิลเดิมไม่เปลี่ยน")},
   "bt-close-quick":el=>dlgCloseBoothQuick(el.dataset.v),
   "bt-close-quick-ok":el=>{const bid=el.dataset.v,b=S.booths[bid],loc="B:"+bid;if(!b||b.status==="CLOSED"){closeDlg();render();return toast("บูธนี้ปิดไปแล้ว (อาจปิดจากอีกเครื่อง)")}const cid="CL-"+uid();const st=boothStats(b);const L=S.stock[loc]||{};
     const back=Object.keys(L).filter(k=>L[k]>0).map(k=>({sku:k,qty:L[k],n:skuName(k)}));const n=back.reduce((a,x)=>a+x.qty,0);
@@ -3203,9 +3216,9 @@ const A={
   "bd-ok":()=>{const b=DLG.b;b.value=num(b.value);if(b.type==="pct"&&b.value>100)b.value=100;U.bill=b.value?b:null;closeDlg();render()},
   "pay-open":()=>{if(!U.cart.length)return;const sh=shortList();if(sh.length){dlgShort(sh,"short-pay","");return}payDlg();if(cartTotals().net<=0)finishSale()},
   "pay-m":el=>{DLG.pay.m=el.dataset.v;drawDlg()},
-  "mem-open":()=>{DLG.pay.mem={open:true,q:""};drawDlg();setTimeout(()=>{const x=$("#memPh");if(x)x.focus()},50)},
-  "mem-cancel":()=>{DLG.pay.mem={};drawDlg()},
-  "mem-clear":()=>{DLG.pay.mem={};drawDlg()},
+  "mem-dlg":()=>dlgMember(),
+  "mem-dlg-pay":()=>dlgMember("pay"),
+  "mem-detach":()=>{const k=U.mem;U.mem=null;render();if(k)toastUndo("เอาสมาชิกออกจากบิลนี้แล้ว",()=>{U.mem=k;render()})},
   "mem-find":()=>memFind(),
   "mem-join":()=>memJoin(),
   "pay-quick":el=>{DLG.pay.given=el.dataset.v;A["pay-add"]()},
@@ -3330,11 +3343,11 @@ const I={
   "pos-loc":el=>{U.loc=el.value;try{localStorage.setItem("lp_loc",JSON.stringify(el.value))}catch(e){}render()},
   "cl-qty":el=>{const i=+el.dataset.v;const v=parseInt(el.value,10);if(v>0)U.cart[i].qty=v},
   "bd-val":el=>{DLG.b.value=el.value},
-  "mem-q":el=>{DLG.pay.mem.q=el.value},
-  "mem-nick":el=>{DLG.pay.mem.nick=el.value},
-  "mem-ig":el=>{DLG.pay.mem.ig=el.value},
-  "mem-bm":el=>{DLG.pay.mem.bm=el.value},
-  "mem-consent":el=>{DLG.pay.mem.consent=!!el.checked},
+  "mem-q":el=>{DLG.mm.q=el.value},
+  "mem-nick":el=>{DLG.mm.nick=el.value},
+  "mem-ig":el=>{DLG.mm.ig=el.value},
+  "mem-bm":el=>{DLG.mm.bm=el.value},
+  "mem-consent":el=>{DLG.mm.consent=!!el.checked},
   "pay-given":el=>{DLG.pay.given=el.value;const x=$("#payChange");if(x)x.innerHTML=changeHtml()},
   "pay-amt":el=>{DLG.pay.amt=el.value},
   "bc-scent":el=>{DLG.choice[+el.dataset.v]=el.value},
