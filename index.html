@@ -103,7 +103,7 @@ h2{font-size:20px} h3{font-size:16px}
 .li .grow{flex:1;min-width:0}
 .pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;background:var(--accent-soft);color:var(--accent)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.grey{background:var(--bg);color:var(--muted)}
-.memrow{display:flex;gap:8px;align-items:center;margin:0 0 10px}.memchip{flex:1;display:flex;gap:10px;align-items:center;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:14px;padding:8px 12px;min-height:52px;color:inherit;font:inherit;cursor:pointer}.memdot{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.memadd{margin:0 0 10px;border-style:dashed}
+.memrow{display:flex;gap:8px;align-items:center;margin:0 0 10px}.memchip{flex:1;display:flex;gap:10px;align-items:center;border:1.5px solid var(--accent);background:var(--accent-soft);border-radius:14px;padding:8px 12px;min-height:52px;color:inherit;font:inherit;cursor:pointer}.memdot{width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}.memadd{margin:0 0 10px;border-style:dashed}.qdisc{border:1.5px solid var(--line);border-radius:14px;padding:8px 10px;margin:0 0 10px;background:var(--card,transparent)}.qd-h{display:flex;gap:8px;align-items:baseline;justify-content:space-between;margin-bottom:6px}.qd-c{display:flex;gap:6px;flex-wrap:wrap}.qd-c .chip{min-height:40px;padding:0 12px;font-weight:600}
 .banner.practice{background:#fff4d6;border:2px dashed #c99a2e}
 html[data-practice] body{box-shadow:inset 0 4px 0 #c99a2e}
 .banner{border-radius:12px;padding:12px 14px;background:var(--warn-soft);color:var(--ink);font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -2117,16 +2117,17 @@ function posTiles(loc){
   if(last)h+='<button class="btn" data-a="pos-repeat">ขายซ้ำบิลล่าสุด ('+esc(last.no)+' · '+money(last.net)+')</button>';
   return h;
 }
+const SEARCH_ALIAS={"TLXM26|DL":"hny happy new year ปีใหม่"};
 function posSearch(loc){
   const q=U.q.trim().toLowerCase();const rows=[];
-  activeTypes().forEach(t=>scentsFor(t).forEach(s=>{const name=(t.n+" "+s.n+" "+t.id).toLowerCase();if(q.split(/\s+/).every(w=>name.indexOf(w)>=0))rows.push([t,s])}));
+  activeTypes().forEach(t=>scentsFor(t).forEach(s=>{const name=(t.n+" "+s.n+" "+t.id+" "+(SEARCH_ALIAS[t.id+"|"+s.id]||"")).toLowerCase();if(q.split(/\s+/).every(w=>name.indexOf(w)>=0))rows.push([t,s])}));
   if(!rows.length)return '<div class="empty">ไม่พบสินค้า</div>';
   return '<div class="card flat list">'+rows.slice(0,60).map(r=>{const sku=skuOf(r[0].id,r[1].id),q=qty(loc,sku);return '<div class="li"><span class="sw" style="background:'+r[1].c+'"></span><div class="grow"><div style="font-weight:600">'+esc(r[1].n)+'</div><div class="small muted">'+esc(r[0].n)+' · คงเหลือ <span class="num">'+q+'</span></div></div><button class="btn sm primary" data-a="pos-add" data-v="'+sku+'">+ เพิ่ม</button></div>'}).join("")+'</div>';
 }
 function cartHtml(){
   if(!U.cart.length)return memCartRow()+'<div class="empty"><span class="lpmark" style="width:44px;height:44px;margin:0 auto 8px;display:block">'+LP_LOGO+'</span>ตะกร้าว่าง<br><span class="small">แตะสินค้า หรือปุ่ม “ขายบ่อย” เพื่อเพิ่ม · ปัดซ้ายที่รายการเพื่อลบ</span></div>';
   const t=cartTotals();
-  let h='<div class="cart"><div class="sec-h"><h3>ตะกร้า · '+esc(chName(U.ch))+'</h3><button class="btn sm" data-a="cart-clear">ล้าง</button></div>'+memCartRow()+'<div>';
+  let h='<div class="cart"><div class="sec-h"><h3>ตะกร้า · '+esc(chName(U.ch))+'</h3><button class="btn sm" data-a="cart-clear">ล้าง</button></div>'+memCartRow()+discQuickRow()+'<div>';
   U.cart.forEach((l,i)=>{
     h+='<div class="cline" data-i="'+i+'"><div><div class="nm">'+esc(l.n)+'</div><div class="sub">'+esc(l.sub||"")+(l.price!==l.base?' · <s>'+money(l.base)+'</s> '+money(l.price):' · '+money(l.price))+'</div></div><div class="amt num">'+money(l.price*l.qty)+'</div><div class="ctl"><div class="stepper"><button data-a="cl-dec" data-v="'+i+'" aria-label="ลด">−</button><input class="num" value="'+l.qty+'" inputmode="numeric" data-i="cl-qty" data-v="'+i+'" aria-label="จำนวน"><button data-a="cl-inc" data-v="'+i+'" aria-label="เพิ่ม">+</button></div><button class="btn sm" data-a="cl-price" data-v="'+i+'">ราคา/ลด</button></div></div>';
   });
@@ -2217,6 +2218,16 @@ function memberSpend(ph,extra){const y=String(new Date().getFullYear());let s=0;
 function tierOf(sp){let cur=TIERS[0],next=null;for(const t of TIERS){if(sp>=t.min)cur=t;else{next=t;break}}return {cur,next,need:next?Math.max(0,next.min-sp):0}}
 function memLine(ph,extra){const sp=memberSpend(ph,extra),t=tierOf(sp);return {sp,t,txt:t.cur.n+" · สะสมปีนี้ "+money(sp)+(t.next?" · อีก "+money(t.need)+" เป็น "+t.next.n+(t.next.gift?" (ได้ "+t.next.gift+")":""):" · ระดับสูงสุด")}}
 /* สมาชิกผูกกับตะกร้า (U.mem) · เพิ่มจากหัวตะกร้า · หน้าชำระเงินแสดงอย่างเดียว */
+function discQuickRow(){
+  const t=cartTotals();const b=U.bill;
+  if(t.items<2&&!(b&&b.value))return "";
+  const opts=[["pct",5],["pct",10],["pct",15],["amt",50],["amt",100]];
+  const on=(o)=>!!(b&&b.value&&b.type===o[0]&&+b.value===o[1]);
+  const custom=b&&b.value&&!opts.some(on);
+  return '<div class="qdisc"><div class="qd-h"><b>ลดราคา</b><span class="small muted">'+(b&&b.value?'ลดแล้ว −'+money(t.billDisc)+' · '+esc(b.reason||""):'ซื้อ '+t.items+' ชิ้น · แตะเพื่อลดท้ายบิล')+'</span></div><div class="qd-c">'+
+    opts.map(o=>'<button class="chip" data-a="qd" data-v="'+o[0]+':'+o[1]+'" aria-pressed="'+on(o)+'">−'+(o[0]==="pct"?o[1]+'%':'฿'+o[1])+'</button>').join("")+
+    '<button class="chip" data-a="bill-disc" aria-pressed="'+!!custom+'">'+(custom?'−'+money(t.billDisc):'อื่น ๆ')+'</button></div></div>';
+}
 function memCartRow(){
   if(U.mem&&U.mem.ph){const c=MEMC[U.mem.ph]||{};const L=memLine(U.mem.ph,U.cart.length?cartTotals().net:0);
     return '<div class="memrow"><button class="memchip" data-a="mem-dlg"><span class="memdot">'+esc(L.t.cur.n.charAt(0))+'</span><span class="grow" style="text-align:left"><b>'+esc(c.nick||maskPhone(U.mem.ph))+'</b> · '+esc(L.t.cur.n)+'<span class="small muted" style="display:block">สะสม '+money(memberSpend(U.mem.ph))+(L.t.next?' · อีก '+money(Math.max(0,L.t.next.min-memberSpend(U.mem.ph)))+' เป็น '+esc(L.t.next.n):'')+'</span></span></button><button class="btn sm" data-a="mem-detach" aria-label="เอาสมาชิกออกจากบิลนี้">×</button></div>';}
@@ -3210,6 +3221,8 @@ const A={
   "lp-pct":el=>{const i=+$("[data-a=lp-ok]").dataset.v;const l=U.cart[i];$("#lpPrice").value=Math.round(l.base*(100-+el.dataset.v))/100},
   "lp-ok":el=>{const l=U.cart[+el.dataset.v];const v=num($("#lpPrice").value);if(v<0)return;l.price=v;closeDlg();render()},
   "bill-disc":()=>billDiscDlg(),
+  "qd":el=>{const v=el.dataset.v.split(":");const ty=v[0],val=+v[1];const b=U.bill;
+    if(b&&b.value&&b.type===ty&&+b.value===val){U.bill=null}else{U.bill={type:ty,value:val,reason:"เซ็ต/ซื้อหลายชิ้น"}}render();if(DLG&&DLG.body===cartHtml)drawDlg()},
   "bd-type":el=>{DLG.b.type=el.dataset.v;drawDlg()},
   "bd-reason":el=>{DLG.b.reason=el.dataset.v;drawDlg()},
   "bd-clear":()=>{U.bill=null;closeDlg();render()},
